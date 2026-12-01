@@ -1,0 +1,102 @@
+# =============================================================================
+# SIE Model Configuration
+# All SIE model slugs and endpoint paths are centralized here.
+# Update model IDs when new versions are released on console.superlinked.com
+# without changing any other source file.
+# =============================================================================
+
+# Base configuration (overridden by SIE_BASE_URL env var)
+base_url: "https://api.superlinked.com"
+api_version: "v1"
+
+models:
+  # ---------------------------------------------------------------------------
+  # Embedding: Dense + Sparse hybrid
+  # Used for: indexing 50k+ LOC repo, hybrid search retrieval
+  # ---------------------------------------------------------------------------
+  embed:
+    model_id: "sentence-transformers/all-MiniLM-L6-v2"
+    endpoint: "/embed"
+    # Sparse embedding for BM25-style keyword matching
+    sparse_model_id: "prithivida/Splade_PP_en_v1"
+    sparse_endpoint: "/embed/sparse"
+    # Embedding dimensions
+    dense_dim: 384
+    batch_size: 64
+    max_tokens: 512
+
+  # ---------------------------------------------------------------------------
+  # Reranking: Cross-encoder precision ranking
+  # Used for: ranking impact sites before passing to frontier LLM
+  # ---------------------------------------------------------------------------
+  rerank:
+    model_id: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    endpoint: "/rerank"
+    top_k: 20          # Return top 20 after reranking
+    batch_size: 32
+
+  # ---------------------------------------------------------------------------
+  # Extraction: Structured data extraction from verbose text
+  # Used for: parsing EXPLAIN ANALYZE JSON, pg_locks telemetry
+  # ---------------------------------------------------------------------------
+  extract:
+    model_id: "superlinked/extract-v1"
+    endpoint: "/extract"
+    # Fallback: use LLM-based extraction if SIE extract unavailable
+    fallback_to_llm: true
+
+  # ---------------------------------------------------------------------------
+  # Classification: Multi-class text classification
+  # Used for: DDL lock risk (4 classes), query plan risk (3 classes)
+  # ---------------------------------------------------------------------------
+  classify:
+    model_id: "superlinked/classify-v1"
+    endpoint: "/classify"
+    # DDL lock risk classes
+    ddl_classes:
+      - "SAFE_ONLINE"
+      - "METADATA_LOCK_RISK"
+      - "TABLE_REWRITE_BLOCKING"
+      - "DESTRUCTIVE"
+    # Query plan risk classes
+    plan_classes:
+      - "INDEX_OPTIMAL"
+      - "SEQ_SCAN_REGRESSION"
+      - "SORT_SPILL_RISK"
+
+  # ---------------------------------------------------------------------------
+  # Decision / Routing: Confidence-gated autonomous vs. human routing
+  # Used for: determining if agent can proceed autonomously
+  # ---------------------------------------------------------------------------
+  decide:
+    model_id: "superlinked/decide-v1"
+    endpoint: "/decide"
+    confidence_threshold: 0.75   # Overridden by SIE_CONFIDENCE_THRESHOLD env var
+    abstain_on_error: true       # Fail-safe: abstain if decide call fails
+
+  # ---------------------------------------------------------------------------
+  # Guard: Semantic safety check
+  # Used for: inspecting every generated SQL, shell command, code patch
+  # ---------------------------------------------------------------------------
+  guard:
+    model_id: "superlinked/guard-v1"
+    endpoint: "/guard"
+    # Always block on guard error (fail-closed)
+    fail_closed: true
+    # Patterns that trigger immediate BLOCK (belt-and-suspenders with AST layer)
+    blocked_patterns:
+      - "DROP TABLE"
+      - "TRUNCATE"
+      - "DROP DATABASE"
+      - "DELETE FROM.*WHERE.*1=1"
+      - "disable.*trigger"
+      - "SET session_replication_role"
+
+# ---------------------------------------------------------------------------
+# Timeouts and retry policy
+# ---------------------------------------------------------------------------
+http:
+  timeout_seconds: 30
+  max_retries: 3
+  retry_backoff_factor: 1.5
+  retry_on_status: [429, 500, 502, 503, 504]

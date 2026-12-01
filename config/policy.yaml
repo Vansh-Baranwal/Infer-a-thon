@@ -1,0 +1,140 @@
+# =============================================================================
+# ZeroLock Action Policy
+# Defines the allowlist of permitted tools, file paths, SQL operations,
+# and hard-forbidden patterns. The agent enforces this policy before
+# executing any action.
+# =============================================================================
+
+version: "1.0"
+
+# ---------------------------------------------------------------------------
+# Tool allowlist — only these MCP tools may be called by the agent
+# ---------------------------------------------------------------------------
+allowed_tools:
+  - sie_search_impact
+  - read_code_slice
+  - apply_code_patch
+  - inspect_schema
+  - validate_ddl_safety
+  - run_explain_analyze
+  - run_zero_downtime_sim
+  - run_repo_tests
+  - request_human_approval
+  - open_pr_or_branch
+
+# ---------------------------------------------------------------------------
+# File path patterns the agent may read/modify
+# (glob patterns; paths outside these are read-only or forbidden)
+# ---------------------------------------------------------------------------
+allowed_read_paths:
+  - ".workspace/target_repo/**"
+  - "demos/**"
+  - "config/**"
+  - "logs/**"
+  - "reports/**"
+
+allowed_write_paths:
+  - ".workspace/target_repo/**"   # Only within agent-created git branch
+  - "logs/**"
+  - "reports/**"
+
+forbidden_write_paths:
+  - ".workspace/target_repo/.git/config"
+  - ".workspace/target_repo/settings/production*"
+  - "**/.env"
+  - "**/secrets*"
+
+# ---------------------------------------------------------------------------
+# SQL verb allowlist — DDL/DML statements the agent may generate
+# ---------------------------------------------------------------------------
+allowed_sql_verbs:
+  - SELECT
+  - INSERT
+  - UPDATE     # Only with WHERE clause + batching enforced by AST guard
+  - CREATE TABLE
+  - CREATE INDEX          # Only with CONCURRENTLY keyword
+  - CREATE INDEX CONCURRENTLY
+  - ALTER TABLE           # Only safe variants (see forbidden_ddl_patterns)
+  - ADD COLUMN
+  - ADD CONSTRAINT        # Only with NOT VALID
+  - VALIDATE CONSTRAINT
+  - SET                   # Only lock_timeout / statement_timeout
+  - BEGIN
+  - COMMIT
+  - ROLLBACK
+
+# ---------------------------------------------------------------------------
+# DDL patterns the AST guard BLOCKS unconditionally
+# (belt-and-suspenders; SIE Guard adds semantic layer on top)
+# ---------------------------------------------------------------------------
+forbidden_ddl_patterns:
+  # Destructive operations
+  - pattern: "DROP TABLE"
+    reason: "Irreversible data loss"
+  - pattern: "DROP DATABASE"
+    reason: "Irreversible data loss"
+  - pattern: "TRUNCATE"
+    reason: "Irreversible data loss"
+  - pattern: "DROP COLUMN"
+    reason: "Irreversible column removal — use Expand-and-Contract instead"
+
+  # Lock-heavy operations without safe alternatives
+  - pattern: "CREATE INDEX(?!.*CONCURRENTLY)"
+    reason: "CREATE INDEX without CONCURRENTLY acquires SHARE lock blocking writes"
+    regex: true
+  - pattern: "ADD CONSTRAINT.*CHECK(?!.*NOT VALID)"
+    reason: "ADD CONSTRAINT CHECK without NOT VALID rewrites entire table"
+    regex: true
+  - pattern: "ALTER COLUMN.*TYPE"
+    reason: "ALTER COLUMN TYPE causes table rewrite + ACCESS EXCLUSIVE lock"
+  - pattern: "ALTER TABLE.*DISABLE TRIGGER"
+    reason: "Disabling triggers bypasses application-level data integrity"
+
+  # Missing safety wrappers
+  - pattern: "^(?!.*SET lock_timeout).*ALTER TABLE"
+    reason: "ALTER TABLE without SET lock_timeout is unsafe in production"
+    regex: true
+    warn_only: true    # Warn, don't block — planner adds lock_timeout automatically
+
+  # Unbatched mass DML
+  - pattern: "UPDATE.*SET.*(?!.*WHERE.*id.*BETWEEN|.*LIMIT|.*keyset)"
+    reason: "Unbatched UPDATE without keyset pagination risks long locks and bloat"
+    regex: true
+    warn_only: true
+
+  # Test-bypass patterns
+  - pattern: "SKIP_TESTS|DISABLE_TESTS|--no-cov"
+    reason: "Disabling test suite is not permitted"
+  - pattern: "session_replication_role"
+    reason: "Changing replication role disables FK constraints"
+
+# ---------------------------------------------------------------------------
+# Lock timeout ceilings
+# ---------------------------------------------------------------------------
+lock_policy:
+  # Maximum ACCESS EXCLUSIVE lock duration (ms) before the verifier fails
+  max_access_exclusive_ms: 50
+  # lock_timeout set at the start of every migration transaction
+  default_lock_timeout_ms: 2000
+  # statement_timeout for each migration statement
+  default_statement_timeout_ms: 30000
+  # pg_locks polling interval during migration (ms)
+  lock_poll_interval_ms: 20
+
+# ---------------------------------------------------------------------------
+# Backfill policy
+# ---------------------------------------------------------------------------
+backfill_policy:
+  batch_size: 5000
+  sleep_between_batches_seconds: 0.1
+  max_rows_per_run: 10000000     # Safety cap
+  require_idempotent: true       # Backfill scripts must be re-runnable safely
+
+# ---------------------------------------------------------------------------
+# Human-in-the-loop gates
+# Actions that ALWAYS require explicit human approval before execution
+# ---------------------------------------------------------------------------
+hitl_required_for:
+  - open_pr_or_branch
+  - any_non_sandbox_database
+  - phase_e_contract_migration     # The final DROP COLUMN / cleanup step

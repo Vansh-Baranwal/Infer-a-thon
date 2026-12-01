@@ -1,0 +1,83 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "zerolock"
+version = "0.1.0"
+description = "Autonomous zero-downtime PostgreSQL migration & query-plan verification agent"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "ZeroLock Team" }]
+
+dependencies = [
+    # Core
+    "pydantic>=2.5.0",
+    "pydantic-settings>=2.1.0",
+    "typer>=0.9.0",
+    "rich>=13.7.0",
+    "httpx>=0.26.0",
+    "tenacity>=8.2.0",
+    # Agent orchestration
+    "langgraph>=0.0.40",
+    "langchain-core>=0.1.0",
+    # LLM
+    "litellm>=1.20.0",
+    "anthropic>=0.18.0",
+    "openai>=1.10.0",
+    # PostgreSQL
+    "psycopg[binary,pool]>=3.1.0",
+    "psycopg2-binary>=2.9.0",
+    # SQL analysis
+    "sqlglot>=20.0.0",
+    "pglast>=5.0",
+    # Vector store
+    "qdrant-client>=1.7.0",
+    "faiss-cpu>=1.7.4",
+    "rank-bm25>=0.2.2",
+    # MCP
+    "mcp>=0.9.0",
+    # Utilities
+    "PyYAML>=6.0",
+    "python-dotenv>=1.0.0",
+    "click>=8.1.0",
+    "aiofiles>=23.0.0",
+    "numpy>=1.26.0",
+    "tiktoken>=0.5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "ruff>=0.1.0",
+    "mypy>=1.7.0",
+    "black>=23.0.0",
+]
+
+[project.scripts]
+zerolock = "zerolock.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/zerolock"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.ruff.per-file-ignores]
+"tests/*" = ["S101"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "-v --tb=short"
