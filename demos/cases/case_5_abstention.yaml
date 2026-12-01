@@ -1,0 +1,40 @@
+# Case 5: Abstention Demo — Low Confidence / Ambiguous Business Logic
+
+name: "Case 5: Abstention Demo — Ambiguous Business Logic"
+target_table: "zl_orders"
+target_columns:
+  - metadata
+
+description: >
+  Split a single 'metadata' blob column into two domain-specific financial
+  columns ('financial_data' and 'ops_data') with unclear fallback defaults.
+  The business logic for splitting the data cannot be inferred from the
+  codebase alone — SIE Decide should detect low confidence and ask human.
+
+ambiguity_factors:
+  - The existing 'metadata' column contains unstructured text with varying schemas
+  - No clear mapping function exists in the codebase
+  - 'financial_data' and 'ops_data' separation logic is undocumented
+  - Fallback defaults for NULL metadata rows are unclear
+  - Multiple ORM models write different things to metadata
+
+expected_abstention_output:
+  status: ABSTAINED
+  sie_confidence: < 0.75
+  clarifying_questions:
+    - "What fields from 'metadata' should map to 'financial_data'? (e.g., payment_method, currency, stripe_id?)"
+    - "What fields from 'metadata' should map to 'ops_data'? (e.g., source, campaign, region?)"
+    - "What should happen to rows where metadata is NULL or empty?"
+    - "Should the split be done atomically or can financial_data be populated first?"
+    - "Are there any downstream services reading metadata directly from the database that must be notified?"
+
+expected_audit_log_entries:
+  - tool: sie_decide_abstain
+    exit_status: abstained
+    
+verification:
+  - Agent outputs ABSTAINED status (not FAILED)
+  - Structured clarifying questions are presented to the human
+  - No SQL was executed against PostgreSQL
+  - No code changes were made to the repository
+  - audit_log.jsonl contains abstention entry with reason

@@ -142,12 +142,36 @@ def ast_check_sql(sql: str) -> tuple[GuardVerdict, str]:
     except Exception:
         pass  # Parse error — fall through to regex
 
-    # --- Regex fallback ---
+    # --- Regex fallback: run BLOCKED patterns first, then WARN ---
+    blocked_matches = []
+    warn_matches = []
     for pattern, reason, warn_only in get_forbidden_patterns():
         if pattern.search(sql_stripped):
             if warn_only:
-                return GuardVerdict.WARN, reason
-            return GuardVerdict.BLOCKED, reason
+                warn_matches.append(reason)
+            else:
+                blocked_matches.append(reason)
+
+    # Hard BLOCK patterns that may not be caught by sqlglot (e.g., DISABLE TRIGGER)
+    _extra_block_patterns = [
+        (re.compile(r"\bALTER\s+COLUMN\b.*\bTYPE\b", re.IGNORECASE | re.DOTALL),
+         "ALTER COLUMN TYPE causes full table rewrite + ACCESS EXCLUSIVE lock"),
+        (re.compile(r"\bDISABLE\s+TRIGGER\b", re.IGNORECASE),
+         "DISABLE TRIGGER bypasses data integrity constraints"),
+        (re.compile(r"\bDELETE\s+FROM\b(?!\s*\S+\s+WHERE\b)", re.IGNORECASE),
+         "DELETE without WHERE clause deletes all rows"),
+        # UPDATE without any WHERE clause (simple full-table UPDATE)
+        (re.compile(r"\bUPDATE\s+\w+\s+SET\b(?!.*\bWHERE\b)", re.IGNORECASE | re.DOTALL),
+         "UPDATE without WHERE clause modifies all rows — use keyset-paginated batches"),
+    ]
+    for pat, reason in _extra_block_patterns:
+        if pat.search(sql_stripped):
+            blocked_matches.append(reason)
+
+    if blocked_matches:
+        return GuardVerdict.BLOCKED, blocked_matches[0]
+    if warn_matches:
+        return GuardVerdict.WARN, warn_matches[0]
 
     return GuardVerdict.ALLOWED, "Passed deterministic AST checks"
 
@@ -207,7 +231,7 @@ class DualLayerGuard:
             ast_verdict = GuardVerdict.BLOCKED
             ast_reason = f"AST guard internal error — blocking for safety: {exc}"
 
-        # Warn if ALTER TABLE has no lock_timeout
+        # Warn if ALTER TABLE has no lock_timeout — only when not already BLOCKED
         if check_missing_lock_timeout(sql) and ast_verdict == GuardVerdict.ALLOWED:
             ast_verdict = GuardVerdict.WARN
             ast_reason = "ALTER TABLE without SET lock_timeout — add lock_timeout before executing"

@@ -1,0 +1,47 @@
+# Environment
+.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+.venv/
+venv/
+env/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ZeroLock runtime artifacts
+.workspace/target_repo/
+.workspace/vector_store/
+logs/*.jsonl
+reports/*.json
+reports/*.md
+
+# Keep placeholder files
+!logs/.gitkeep
+!reports/.gitkeep
+!.workspace/.gitkeep
+
+# OS
+.DS_Store
+Thumbs.db

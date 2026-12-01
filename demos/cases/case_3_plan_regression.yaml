@@ -1,0 +1,61 @@
+# Case 3: Query-Plan Regression Detection & Automatic Remediation
+
+name: "Case 3: Query-Plan Regression Detection & Remediation"
+target_table: "zl_orders"
+target_columns:
+  - status
+  - user_id
+
+description: >
+  A case-insensitive status filter causes the ORM query to degrade from
+  an Index Scan (<5ms) to a Sequential Scan (>300ms) across 1M rows.
+  ZeroLock detects the SEQ_SCAN_REGRESSION, locates the ORM code, adds
+  a functional index, and re-verifies p95 latency.
+
+affected_query: >
+  SELECT id, user_id, status, amount
+  FROM zl_orders
+  WHERE LOWER(status) = 'active'
+  ORDER BY created_at DESC
+  LIMIT 100
+
+regression_trigger: >
+  The existing index idx_zl_orders_status is on the raw status column.
+  Using LOWER(status) forces a sequential scan because PostgreSQL cannot
+  use the plain index for a function-wrapped column comparison.
+
+expected_plan:
+  detection:
+    - Run EXPLAIN ANALYZE on affected query
+    - SIE extract parses JSON plan metrics
+    - SIE classify returns SEQ_SCAN_REGRESSION
+    - SIE rerank finds the ORM view/queryset in 50k+ LOC codebase
+  
+  remediation:
+    sql: |
+      CREATE INDEX CONCURRENTLY idx_zl_orders_status_lower
+        ON zl_orders(LOWER(status));
+    or_orm_fix: >
+      Change ORM filter from LOWER(status) to status__iexact
+      (which Django handles with proper index usage on some backends)
+  
+  verification:
+    - Re-run EXPLAIN ANALYZE: should show Index Scan on new index
+    - p95 latency should drop from >300ms to <10ms
+    - Lock ceiling maintained at < 50ms
+
+expected_verification_gates:
+  gate_zero_failures: true
+  gate_lock_ceiling: true
+  gate_plan_regression: true      # Regression DETECTED and FIXED
+  gate_data_integrity: true
+  gate_test_suite: true
+
+assertions:
+  - type: explain_plan
+    query: "SELECT id FROM zl_orders WHERE LOWER(status) = 'active' LIMIT 100"
+    expected_node: "Index Scan"
+    forbidden_node: "Seq Scan"
+  - type: latency_improvement
+    p95_before_ms: 300
+    p95_after_max_ms: 50

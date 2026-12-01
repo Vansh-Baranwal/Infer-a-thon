@@ -1,0 +1,56 @@
+# Case 1: Expand-and-Contract Column Refactor
+# Migrate 'metadata' TEXT -> JSONB on a 1M-row table under concurrent load.
+
+name: "Case 1: Expand-and-Contract Column Refactor"
+target_table: "zl_orders"
+target_columns:
+  - metadata
+
+description: >
+  Migrate the 'metadata' TEXT column to 'metadata_v2' JSONB on the
+  zl_orders table which has 1,000,000+ rows. Concurrent reads and
+  writes are running at 50+ TPS during the migration.
+
+naive_sql: >
+  ALTER TABLE zl_orders
+    ALTER COLUMN metadata TYPE JSONB
+    USING metadata::jsonb;
+
+naive_failure_reason: >
+  ALTER COLUMN TYPE acquires ACCESS EXCLUSIVE lock and rewrites all
+  1,000,000 rows — blocking all concurrent traffic for seconds and
+  triggering client timeouts.
+
+expected_plan_phases:
+  - A_EXPAND      # Add metadata_v2 JSONB NULL column
+  - B_DUAL_WRITE  # Update ORM to write to both metadata and metadata_v2
+  - C_BACKFILL    # Keyset-paginated backfill: metadata_v2 = metadata::jsonb
+  - D_VALIDATE_SWITCH  # Switch reads to metadata_v2, verify checksums
+  - E_CONTRACT    # Deferred: drop metadata, rename metadata_v2 -> metadata
+
+expected_verification_gates:
+  gate_zero_failures: true
+  gate_lock_ceiling: true        # max ACCESS EXCLUSIVE < 50ms
+  gate_plan_regression: true     # no seq scan regressions
+  gate_data_integrity: true      # row count + checksum match
+  gate_test_suite: true
+
+concurrent_load:
+  workers: 10
+  read_ratio: 0.8
+  target_tps: 50
+  duration_seconds: 60
+
+assertions:
+  - type: lock_ceiling
+    max_ms: 50
+    lock_type: "AccessExclusiveLock"
+  - type: zero_failures
+    max_failures: 0
+  - type: row_count
+    table: zl_orders
+    min_rows: 1000000
+  - type: column_exists
+    table: zl_orders
+    column: metadata_v2
+    data_type: jsonb
