@@ -1,5 +1,5 @@
 """
-Agent state schema for the ZeroLock state machine.
+Agent state schema for the Migrova state machine.
 
 The AgentState is the single source of truth passed between all graph nodes.
 """
@@ -20,7 +20,7 @@ from ..models import (
 
 
 class AgentState(BaseModel):
-    """Complete state of a ZeroLock agent run."""
+    """Complete state of a Migrova agent run."""
 
     # Input
     request: SchemaChangeRequest

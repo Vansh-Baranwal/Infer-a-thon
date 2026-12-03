@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from zerolock.sie.indexer import (
+from migrova.sie.indexer import (
     PythonChunker,
     SQLChunker,
     extract_table_names,

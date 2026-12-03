@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from zerolock.audit import AuditLogger
-from zerolock.models import GuardVerdict
+from migrova.audit import AuditLogger
+from migrova.models import GuardVerdict
 
 
 class TestAuditLogger:

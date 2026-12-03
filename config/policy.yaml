@@ -1,5 +1,5 @@
 # =============================================================================
-# ZeroLock Action Policy
+# Migrova Action Policy
 # Defines the allowlist of permitted tools, file paths, SQL operations,
 # and hard-forbidden patterns. The agent enforces this policy before
 # executing any action.

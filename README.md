@@ -1,10 +1,10 @@
-# ZeroLock
+# Migrova
 
 **Workflow:** Autonomous zero-downtime PostgreSQL schema migration agent — ingests a schema change request, discovers all code impact sites across 50,000+ LOC via SIE hybrid retrieval, generates a multi-phase Expand-and-Contract migration plan using a frontier LLM, validates every SQL statement through dual-layer guardrails (PostgreSQL AST + SIE Guard), executes the migration against a live 1M-row PostgreSQL 16 container under concurrent load, verifies 5 automated gates (zero query failures, <50ms lock ceiling, no query-plan regressions, data integrity, green test suite), and gates the final branch/PR on explicit human approval.
 
 **Input:** A natural-language schema change request (e.g., "split the `metadata` column into `financial_data` and `ops_data` on the `orders` table") plus a pointer to a pinned open-source PostgreSQL-backed repository (≥50,000 LOC) and a live PostgreSQL 16 database URL.
 
-**Action:** ZeroLock runs the full agent loop — hybrid SIE code search, Expand-and-Contract SQL + ORM patch synthesis, dual-layer safety guardrail enforcement, live concurrency simulation with lock telemetry, EXPLAIN ANALYZE regression detection, row-count + checksum verification, real pytest suite execution — producing a verified, human-approved git branch with a full audit trail.
+**Action:** Migrova runs the full agent loop — hybrid SIE code search, Expand-and-Contract SQL + ORM patch synthesis, dual-layer safety guardrail enforcement, live concurrency simulation with lock telemetry, EXPLAIN ANALYZE regression detection, row-count + checksum verification, real pytest suite execution — producing a verified, human-approved git branch with a full audit trail.
 
 **Proof:** Every run emits (1) a machine-readable JSON verification report (`reports/verification_<session>.json`) with actual lock wait times, p95/p99 latency, EXPLAIN ANALYZE before/after, test results, and row checksums; (2) an append-only audit log (`logs/audit_log.jsonl`) recording every tool call, guard verdict, and human decision; (3) a side-by-side SIE-vs-baseline ablation table (`reports/ablation_<session>.md`) showing token savings, latency reduction, and pass-rate improvement.
 
@@ -29,8 +29,8 @@
 
 ```bash
 # 1. Clone and install
-git clone https://github.com/your-org/zerolock
-cd zerolock
+git clone https://github.com/your-org/migrova
+cd migrova
 pip install -e ".[dev]"
 
 # 2. Start PostgreSQL 16 + (optional) local Qdrant
@@ -44,7 +44,7 @@ cp .env.example .env
 bash scripts/setup_target_repo.sh
 
 # 5. Index the codebase with SIE embeddings
-zerolock index --repo .workspace/target_repo
+migrova index --repo .workspace/target_repo
 
 # 6. Run all 5 demo cases
 python scripts/run_demo.py --case all
@@ -89,7 +89,7 @@ LLM_PROVIDER=anthropic                     # or openai
 LLM_MODEL=claude-3-5-sonnet-20241022       # or gpt-4o
 
 # PostgreSQL
-DATABASE_URL=postgresql://zerolock:zerolock@localhost:5432/zerolock
+DATABASE_URL=postgresql://migrova:migrova@localhost:5432/migrova
 
 # Optional Qdrant (defaults to in-memory)
 QDRANT_URL=http://localhost:6333
@@ -167,9 +167,9 @@ python scripts/run_demo.py --case all # All cases sequentially
 
 ## SIE Integration
 
-ZeroLock uses SIE for six distinct operational tasks:
+Migrova uses SIE for six distinct operational tasks:
 
-| SIE Capability | Usage in ZeroLock |
+| SIE Capability | Usage in Migrova |
 |---|---|
 | `embed` (dense+sparse) | Hybrid indexing of 50k+ LOC repo into Qdrant |
 | `rerank` | Precision ranking of impact sites before passing to LLM |
@@ -178,7 +178,7 @@ ZeroLock uses SIE for six distinct operational tasks:
 | `decide` | Confidence gating — abstain if below threshold |
 | `guard` | Semantic safety check on every generated SQL/patch/command |
 
-All SIE calls are wrapped in `src/zerolock/sie/client.py` with built-in latency tracking, call counting, and graceful error handling.
+All SIE calls are wrapped in `src/migrova/sie/client.py` with built-in latency tracking, call counting, and graceful error handling.
 
 ---
 
@@ -199,12 +199,12 @@ All SIE calls are wrapped in `src/zerolock/sie/client.py` with built-in latency 
 ## CLI Reference
 
 ```bash
-zerolock index --repo PATH          # Index a codebase into the vector store
-zerolock migrate --request TEXT     # Run the full migration agent
-zerolock demo --case N              # Run a specific demo case
-zerolock benchmark                  # Run the SIE ablation benchmark
-zerolock audit --tail N             # Show last N audit log entries
-zerolock serve                      # Start the MCP server
+migrova index --repo PATH          # Index a codebase into the vector store
+migrova migrate --request TEXT     # Run the full migration agent
+migrova demo --case N              # Run a specific demo case
+migrova benchmark                  # Run the SIE ablation benchmark
+migrova audit --tail N             # Show last N audit log entries
+migrova serve                      # Start the MCP server
 ```
 
 ---

@@ -1,7 +1,7 @@
 """
-ZeroLock MCP Server.
+Migrova MCP Server.
 
-Exposes ZeroLock's database, codebase, and guard tools via the
+Exposes Migrova's database, codebase, and guard tools via the
 Model Context Protocol (MCP). Every tool call is:
 1. Validated against the action policy allowlist
 2. Passed through the dual-layer guard
@@ -285,13 +285,13 @@ async def _run_repo_tests(
 # ---------------------------------------------------------------------------
 
 async def run_mcp_server() -> None:
-    """Start the ZeroLock MCP server."""
+    """Start the Migrova MCP server."""
     mcp = _get_mcp()
     from mcp.server import Server
     from mcp.server.stdio import stdio_server
     import mcp.types as types
 
-    server = Server("zerolock")
+    server = Server("migrova")
     session_id = str(uuid.uuid4())[:8]
 
     @server.list_tools()

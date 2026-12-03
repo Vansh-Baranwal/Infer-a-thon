@@ -9,11 +9,11 @@ from __future__ import annotations
 import json
 import pytest
 
-from zerolock.sie.analyzers import (
+from migrova.sie.analyzers import (
     _deterministic_parse_explain,
     classify_ddl_lock_deterministic,
 )
-from zerolock.models import DDLLockClass, QueryPlanClass
+from migrova.models import DDLLockClass, QueryPlanClass
 
 
 # ---------------------------------------------------------------------------

@@ -30,7 +30,7 @@ htmlcov/
 *.swp
 *.swo
 
-# ZeroLock runtime artifacts
+# Migrova runtime artifacts
 .workspace/target_repo/
 .workspace/vector_store/
 logs/*.jsonl

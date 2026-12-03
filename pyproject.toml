@@ -3,13 +3,13 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "zerolock"
+name = "migrova"
 version = "0.1.0"
 description = "Autonomous zero-downtime PostgreSQL migration & query-plan verification agent"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "ZeroLock Team" }]
+authors = [{ name = "Migrova Team" }]
 
 dependencies = [
     # Core
@@ -58,10 +58,10 @@ dev = [
 ]
 
 [project.scripts]
-zerolock = "zerolock.cli:app"
+migrova = "migrova.cli:app"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/zerolock"]
+packages = ["src/migrova"]
 
 [tool.ruff]
 target-version = "py311"

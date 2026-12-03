@@ -1,14 +1,14 @@
 """
-ZeroLock CLI — Typer + Rich terminal interface.
+Migrova CLI — Typer + Rich terminal interface.
 
 Commands:
-  zerolock index       -- Index a codebase with SIE embeddings
-  zerolock migrate     -- Run the full migration agent
-  zerolock demo        -- Run a demo case (1-5)
-  zerolock benchmark   -- Run SIE ablation benchmark
-  zerolock audit       -- Show audit log entries
-  zerolock serve       -- Start the MCP server
-  zerolock seed        -- Seed the test database
+  migrova index       -- Index a codebase with SIE embeddings
+  migrova migrate     -- Run the full migration agent
+  migrova demo        -- Run a demo case (1-5)
+  migrova benchmark   -- Run SIE ablation benchmark
+  migrova audit       -- Show audit log entries
+  migrova serve       -- Start the MCP server
+  migrova seed        -- Seed the test database
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from rich.console import Console
 from rich.table import Table
 
 app = typer.Typer(
-    name="zerolock",
+    name="migrova",
     help="🔒 Autonomous zero-downtime PostgreSQL migration agent",
     no_args_is_help=True,
 )
@@ -86,10 +86,10 @@ def migrate(
     auto_approve: bool = typer.Option(False, "--auto-approve", help="Auto-approve when all 5 gates pass"),
     naive_sql: Optional[str] = typer.Option(None, "--naive-sql", help="Unsafe SQL hint for planner context"),
 ):
-    """Run the full ZeroLock migration agent for a schema change."""
+    """Run the full Migrova migration agent for a schema change."""
     from .config import get_settings
     from .models import SchemaChangeRequest
-    from .agent.graph import ZeroLockAgent
+    from .agent.graph import MigrovaAgent
 
     col_list = [c.strip() for c in columns.split(",")] if columns else []
 
@@ -100,7 +100,7 @@ def migrate(
         naive_sql_hint=naive_sql,
     )
 
-    agent = ZeroLockAgent(
+    agent = MigrovaAgent(
         no_sie=no_sie,
         non_interactive=non_interactive,
         auto_approve=auto_approve,
@@ -219,9 +219,9 @@ def audit(
 
 @app.command()
 def serve():
-    """Start the ZeroLock MCP server on stdio."""
+    """Start the Migrova MCP server on stdio."""
     from .mcp_server import run_mcp_server
-    console.print("[cyan]Starting ZeroLock MCP server on stdio...[/]")
+    console.print("[cyan]Starting Migrova MCP server on stdio...[/]")
     asyncio.run(run_mcp_server())
 
 

@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import pytest
 
-from zerolock.models import GuardVerdict, DDLLockClass
-from zerolock.sie.guard import ast_check_sql, check_missing_lock_timeout
-from zerolock.sie.analyzers import classify_ddl_lock_deterministic
+from migrova.models import GuardVerdict, DDLLockClass
+from migrova.sie.guard import ast_check_sql, check_missing_lock_timeout
+from migrova.sie.analyzers import classify_ddl_lock_deterministic
 
 
 # ---------------------------------------------------------------------------

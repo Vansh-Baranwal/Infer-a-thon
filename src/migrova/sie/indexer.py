@@ -230,7 +230,7 @@ class RepoIndexer:
     Stores results in Qdrant (or falls back to in-memory FAISS).
     """
 
-    COLLECTION_NAME = "zerolock_repo"
+    COLLECTION_NAME = "migrova_repo"
 
     def __init__(self, sie_client: SIEClient, vector_store_path: str | None = None) -> None:
         self.sie = sie_client

@@ -73,7 +73,7 @@ class ImpactAnalyzer:
                 total_files_scanned=0,
                 sie_confidence=0.0,
                 should_abstain=True,
-                abstain_reason="No code chunks found in the vector store. Run 'zerolock index' first.",
+                abstain_reason="No code chunks found in the vector store. Run 'migrova index' first.",
             )
 
         # 3. SIE rerank

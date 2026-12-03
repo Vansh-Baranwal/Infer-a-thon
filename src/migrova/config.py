@@ -1,4 +1,4 @@
-"""Pydantic Settings configuration loader for ZeroLock."""
+"""Pydantic Settings configuration loader for Migrova."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """All ZeroLock configuration loaded from environment variables and .env file."""
+    """All Migrova configuration loaded from environment variables and .env file."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -55,14 +55,14 @@ class Settings(BaseSettings):
     # PostgreSQL
     # -------------------------------------------------------------------------
     database_url: str = Field(
-        default="postgresql://zerolock:zerolock@localhost:5432/zerolock",
+        default="postgresql://migrova:migrova@localhost:5432/migrova",
         description="PostgreSQL connection URL",
     )
     database_host: str = Field(default="localhost")
     database_port: int = Field(default=5432)
-    database_name: str = Field(default="zerolock")
-    database_user: str = Field(default="zerolock")
-    database_password: str = Field(default="zerolock")
+    database_name: str = Field(default="migrova")
+    database_user: str = Field(default="migrova")
+    database_password: str = Field(default="migrova")
 
     # -------------------------------------------------------------------------
     # Qdrant
