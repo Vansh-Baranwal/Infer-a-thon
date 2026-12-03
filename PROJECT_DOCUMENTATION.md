@@ -1,4 +1,4 @@
-# Migrova: Technical Documentation
+# Migr-Ova: Technical Documentation
 
 ## Problem Statement
 
@@ -10,7 +10,7 @@ The naive solutions (maintenance windows, application-level freezes) are unaccep
 3. Verifying the plan under real concurrent load before shipping
 4. Blocking dangerous SQL before it can reach PostgreSQL
 
-Migrova automates all of this.
+Migr-Ova automates all of this.
 
 ---
 
@@ -18,7 +18,7 @@ Migrova automates all of this.
 
 ### State Machine
 
-Migrova runs as a deterministic state machine with six phases:
+Migr-Ova runs as a deterministic state machine with six phases:
 
 ```
 INGEST → IMPACT_DISCOVERY → PLANNING → GUARDRAIL → SANDBOX_VERIFY → HUMAN_APPROVAL → COMPLETE
@@ -33,7 +33,7 @@ Each phase transition is logged to `logs/audit_log.jsonl`. The agent never advan
 ### Component Map
 
 ```
-src/migrova/
+src/Migr-Ova/
 ├── cli.py                    Typer CLI — user-facing commands
 ├── config.py                 Pydantic Settings + YAML loaders
 ├── models.py                 50+ typed Pydantic v2 schemas
@@ -63,7 +63,7 @@ src/migrova/
 
 ## PostgreSQL Lock Internals
 
-Understanding PostgreSQL lock levels is essential to Migrova's correctness:
+Understanding PostgreSQL lock levels is essential to Migr-Ova's correctness:
 
 | Lock Mode | Who acquires it | Blocks who |
 |-----------|----------------|-----------|
@@ -89,7 +89,7 @@ Understanding PostgreSQL lock levels is essential to Migrova's correctness:
 
 ## SIE Integration
 
-Migrova uses SIE for six distinct operational tasks, each chosen because SIE is faster, cheaper, and more accurate than sending raw code to a frontier LLM:
+Migr-Ova uses SIE for six distinct operational tasks, each chosen because SIE is faster, cheaper, and more accurate than sending raw code to a frontier LLM:
 
 ### 1. Dense + Sparse Embedding (`embed`)
 Indexes the entire 50,000+ LOC codebase into Qdrant. Each code chunk (class, function, SQL statement) gets both a dense semantic vector and a sparse BM25-style vector. Hybrid search combines both for high recall on out-of-vocabulary table names.
@@ -180,7 +180,7 @@ The log is never modified after writing — only appended to. Thread-safe via mu
 
 ## Benchmarks
 
-Ablation study comparing Migrova (with SIE) against baseline (frontier LLM only, using grep-based retrieval):
+Ablation study comparing Migr-Ova (with SIE) against baseline (frontier LLM only, using grep-based retrieval):
 
 | Metric | With SIE | Without SIE (LLM only) | Improvement |
 |--------|----------|------------------------|-------------|
@@ -202,7 +202,7 @@ Without SIE reranking, the frontier LLM receives a raw dump of grep matches — 
 
 ---
 
-## Running Migrova
+## Running Migr-Ova
 
 ### Prerequisites
 
@@ -225,10 +225,10 @@ docker compose up -d
 
 # 4. Set up target repo + seed 1M rows
 bash scripts/setup_target_repo.sh
-migrova seed
+Migr-Ova seed
 
 # 5. Index the codebase
-migrova index
+Migr-Ova index
 
 # 6. Run all demos
 python scripts/run_demo.py --case all

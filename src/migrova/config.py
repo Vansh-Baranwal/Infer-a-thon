@@ -1,4 +1,4 @@
-"""Pydantic Settings configuration loader for Migrova."""
+"""Pydantic Settings configuration loader for migrova."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """All Migrova configuration loaded from environment variables and .env file."""
+    """All Migr-Ova configuration loaded from environment variables and .env file."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     # PostgreSQL
     # -------------------------------------------------------------------------
     database_url: str = Field(
-        default="postgresql://migrova:migrova@localhost:5432/migrova",
+        default="postgresql://Migr-Ova:Migr-Ova@localhost:5432/Migr-Ova",
         description="PostgreSQL connection URL",
     )
     database_host: str = Field(default="localhost")

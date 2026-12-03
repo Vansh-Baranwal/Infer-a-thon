@@ -1,5 +1,5 @@
 """
-Core Pydantic v2 schemas used throughout Migrova.
+Core Pydantic v2 schemas used throughout migrova.
 
 Every data structure that crosses module boundaries is typed here.
 """
@@ -307,7 +307,7 @@ class AuditEntry(BaseModel):
 
 
 class SchemaChangeRequest(BaseModel):
-    """Input to the Migrova agent."""
+    """Input to the Migr-Ova agent."""
     request_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     description: str = Field(description="Natural language description of the schema change")
     target_table: str

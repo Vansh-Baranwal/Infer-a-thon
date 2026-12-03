@@ -1,4 +1,4 @@
-"""Migrova — Autonomous Zero-Downtime Database Migration & Query-Plan Verification Agent."""
+"""Migr-Ova — Autonomous Zero-Downtime Database Migration & Query-Plan Verification Agent."""
 
 __version__ = "0.1.0"
-__author__ = "Migrova Team"
+__author__ = "Migr-Ova Team"

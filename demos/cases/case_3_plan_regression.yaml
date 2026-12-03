@@ -9,7 +9,7 @@ target_columns:
 description: >
   A case-insensitive status filter causes the ORM query to degrade from
   an Index Scan (<5ms) to a Sequential Scan (>300ms) across 1M rows.
-  Migrova detects the SEQ_SCAN_REGRESSION, locates the ORM code, adds
+  Migr-Ova detects the SEQ_SCAN_REGRESSION, locates the ORM code, adds
   a functional index, and re-verifies p95 latency.
 
 affected_query: >

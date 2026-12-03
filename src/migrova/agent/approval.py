@@ -83,7 +83,7 @@ class HumanApprovalGate:
                 "Review the verification report above.\n"
                 "Type [bold green]approve[/] to create the branch/PR, "
                 "or [bold red]reject[/] with a reason.",
-                title="🔐 Migrova HITL Gate",
+                title="🔐 Migr-Ova HITL Gate",
                 border_style="yellow",
             )
         )

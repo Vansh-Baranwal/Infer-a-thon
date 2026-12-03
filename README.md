@@ -1,10 +1,10 @@
-# Migrova
+# Migr-Ova
 
 **Workflow:** Autonomous zero-downtime PostgreSQL schema migration agent — ingests a schema change request, discovers all code impact sites across 50,000+ LOC via SIE hybrid retrieval, generates a multi-phase Expand-and-Contract migration plan using a frontier LLM, validates every SQL statement through dual-layer guardrails (PostgreSQL AST + SIE Guard), executes the migration against a live 1M-row PostgreSQL 16 container under concurrent load, verifies 5 automated gates (zero query failures, <50ms lock ceiling, no query-plan regressions, data integrity, green test suite), and gates the final branch/PR on explicit human approval.
 
 **Input:** A natural-language schema change request (e.g., "split the `metadata` column into `financial_data` and `ops_data` on the `orders` table") plus a pointer to a pinned open-source PostgreSQL-backed repository (≥50,000 LOC) and a live PostgreSQL 16 database URL.
 
-**Action:** Migrova runs the full agent loop — hybrid SIE code search, Expand-and-Contract SQL + ORM patch synthesis, dual-layer safety guardrail enforcement, live concurrency simulation with lock telemetry, EXPLAIN ANALYZE regression detection, row-count + checksum verification, real pytest suite execution — producing a verified, human-approved git branch with a full audit trail.
+**Action:** Migr-Ova runs the full agent loop — hybrid SIE code search, Expand-and-Contract SQL + ORM patch synthesis, dual-layer safety guardrail enforcement, live concurrency simulation with lock telemetry, EXPLAIN ANALYZE regression detection, row-count + checksum verification, real pytest suite execution — producing a verified, human-approved git branch with a full audit trail.
 
 **Proof:** Every run emits (1) a machine-readable JSON verification report (`reports/verification_<session>.json`) with actual lock wait times, p95/p99 latency, EXPLAIN ANALYZE before/after, test results, and row checksums; (2) an append-only audit log (`logs/audit_log.jsonl`) recording every tool call, guard verdict, and human decision; (3) a side-by-side SIE-vs-baseline ablation table (`reports/ablation_<session>.md`) showing token savings, latency reduction, and pass-rate improvement.
 
@@ -29,8 +29,8 @@
 
 ```bash
 # 1. Clone and install
-git clone https://github.com/your-org/migrova
-cd migrova
+git clone https://github.com/your-org/Migr-Ova
+cd Migr-Ova
 pip install -e ".[dev]"
 
 # 2. Start PostgreSQL 16 + (optional) local Qdrant
@@ -44,7 +44,7 @@ cp .env.example .env
 bash scripts/setup_target_repo.sh
 
 # 5. Index the codebase with SIE embeddings
-migrova index --repo .workspace/target_repo
+Migr-Ova index --repo .workspace/target_repo
 
 # 6. Run all 5 demo cases
 python scripts/run_demo.py --case all
@@ -89,7 +89,7 @@ LLM_PROVIDER=anthropic                     # or openai
 LLM_MODEL=claude-3-5-sonnet-20241022       # or gpt-4o
 
 # PostgreSQL
-DATABASE_URL=postgresql://migrova:migrova@localhost:5432/migrova
+DATABASE_URL=postgresql://Migr-Ova:Migr-Ova@localhost:5432/Migr-Ova
 
 # Optional Qdrant (defaults to in-memory)
 QDRANT_URL=http://localhost:6333
@@ -167,9 +167,9 @@ python scripts/run_demo.py --case all # All cases sequentially
 
 ## SIE Integration
 
-Migrova uses SIE for six distinct operational tasks:
+Migr-Ova uses SIE for six distinct operational tasks:
 
-| SIE Capability | Usage in Migrova |
+| SIE Capability | Usage in Migr-Ova |
 |---|---|
 | `embed` (dense+sparse) | Hybrid indexing of 50k+ LOC repo into Qdrant |
 | `rerank` | Precision ranking of impact sites before passing to LLM |
@@ -178,7 +178,7 @@ Migrova uses SIE for six distinct operational tasks:
 | `decide` | Confidence gating — abstain if below threshold |
 | `guard` | Semantic safety check on every generated SQL/patch/command |
 
-All SIE calls are wrapped in `src/migrova/sie/client.py` with built-in latency tracking, call counting, and graceful error handling.
+All SIE calls are wrapped in `src/Migr-Ova/sie/client.py` with built-in latency tracking, call counting, and graceful error handling.
 
 ---
 
@@ -199,12 +199,12 @@ All SIE calls are wrapped in `src/migrova/sie/client.py` with built-in latency t
 ## CLI Reference
 
 ```bash
-migrova index --repo PATH          # Index a codebase into the vector store
-migrova migrate --request TEXT     # Run the full migration agent
-migrova demo --case N              # Run a specific demo case
-migrova benchmark                  # Run the SIE ablation benchmark
-migrova audit --tail N             # Show last N audit log entries
-migrova serve                      # Start the MCP server
+Migr-Ova index --repo PATH          # Index a codebase into the vector store
+Migr-Ova migrate --request TEXT     # Run the full migration agent
+Migr-Ova demo --case N              # Run a specific demo case
+Migr-Ova benchmark                  # Run the SIE ablation benchmark
+Migr-Ova audit --tail N             # Show last N audit log entries
+Migr-Ova serve                      # Start the MCP server
 ```
 
 ---

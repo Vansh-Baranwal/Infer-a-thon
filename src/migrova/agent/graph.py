@@ -1,5 +1,5 @@
 """
-End-to-end Migrova agent orchestrator.
+End-to-end Migr-Ova agent orchestrator.
 
 Implements a deterministic typed state machine (or LangGraph if available)
 that runs the full pipeline:
@@ -50,9 +50,9 @@ def _build_migration_sql(state: AgentState) -> str:
     return "\n".join(sql_parts)
 
 
-class MigrovaAgent:
+class Migr-OvaAgent:
     """
-    Main Migrova agent.
+    Main Migr-Ova agent.
 
     Wire up all components and run the full pipeline.
     Can be run as a standalone state machine or integrated with LangGraph.
@@ -94,18 +94,18 @@ class MigrovaAgent:
         self.audit = get_audit_logger()
 
     async def run(self, request: SchemaChangeRequest) -> AgentState:
-        """Execute the full Migrova pipeline for a schema change request."""
+        """Execute the full Migr-Ova pipeline for a schema change request."""
         state = AgentState(request=request, session_id=self.session_id, no_sie=self.no_sie)
         t0 = time.perf_counter()
 
         console.print(
             Panel(
-                f"[bold cyan]Migrova Agent Started[/]\n\n"
+                f"[bold cyan]Migr-Ova Agent Started[/]\n\n"
                 f"Session: {self.session_id}\n"
                 f"Request: {request.description}\n"
                 f"Table: {request.target_table}\n"
                 f"Mode: {'--no-sie (ablation)' if self.no_sie else 'Full SIE'}",
-                title="🔒 Migrova",
+                title="🔒 Migr-Ova",
                 border_style="cyan",
             )
         )
@@ -331,12 +331,12 @@ class MigrovaAgent:
             state.human_approved = True
             # Apply code patches and commit
             if state.migration_plan and state.migration_plan.code_patches:
-                branch_name = f"migrova/{self.session_id}/{state.request.target_table}"
+                branch_name = f"Migr-Ova/{self.session_id}/{state.request.target_table}"
                 try:
                     self.patcher.create_branch(branch_name)
                     await self.patcher.apply_patches(state.migration_plan.code_patches)
                     commit_sha = self.patcher.commit_changes(
-                        f"migrova: {state.request.description[:72]}"
+                        f"Migr-Ova: {state.request.description[:72]}"
                     )
                     state.git_branch = branch_name
                     console.print(f"[green]Branch created:[/] {branch_name} ({commit_sha})")
@@ -412,7 +412,7 @@ class MigrovaAgent:
                 + (f"\n\n[red]Error: {state.error}[/]" if state.error else "")
                 + (f"\n\n[yellow]Abstain reason: {state.impact_analysis.abstain_reason}[/]"
                    if state.phase == AgentPhase.ABSTAINED and state.impact_analysis else ""),
-                title="🔒 Migrova Run Complete",
+                title="🔒 Migr-Ova Run Complete",
                 border_style=phase_color,
             )
         )

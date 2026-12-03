@@ -1,7 +1,7 @@
 """
-Migrova MCP Server.
+Migr-Ova MCP Server.
 
-Exposes Migrova's database, codebase, and guard tools via the
+Exposes Migr-Ova's database, codebase, and guard tools via the
 Model Context Protocol (MCP). Every tool call is:
 1. Validated against the action policy allowlist
 2. Passed through the dual-layer guard
@@ -285,7 +285,7 @@ async def _run_repo_tests(
 # ---------------------------------------------------------------------------
 
 async def run_mcp_server() -> None:
-    """Start the Migrova MCP server."""
+    """Start the Migr-Ova MCP server."""
     mcp = _get_mcp()
     from mcp.server import Server
     from mcp.server.stdio import stdio_server

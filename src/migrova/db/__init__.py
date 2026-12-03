@@ -1,1 +1,1 @@
-"""Database interaction package for Migrova."""
+"""Database interaction package for migrova."""

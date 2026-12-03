@@ -1,14 +1,14 @@
 """
-Migrova CLI — Typer + Rich terminal interface.
+Migr-Ova CLI — Typer + Rich terminal interface.
 
 Commands:
-  migrova index       -- Index a codebase with SIE embeddings
-  migrova migrate     -- Run the full migration agent
-  migrova demo        -- Run a demo case (1-5)
-  migrova benchmark   -- Run SIE ablation benchmark
-  migrova audit       -- Show audit log entries
-  migrova serve       -- Start the MCP server
-  migrova seed        -- Seed the test database
+  Migr-Ova index       -- Index a codebase with SIE embeddings
+  Migr-Ova migrate     -- Run the full migration agent
+  Migr-Ova demo        -- Run a demo case (1-5)
+  Migr-Ova benchmark   -- Run SIE ablation benchmark
+  Migr-Ova audit       -- Show audit log entries
+  Migr-Ova serve       -- Start the MCP server
+  Migr-Ova seed        -- Seed the test database
 """
 
 from __future__ import annotations
@@ -86,10 +86,10 @@ def migrate(
     auto_approve: bool = typer.Option(False, "--auto-approve", help="Auto-approve when all 5 gates pass"),
     naive_sql: Optional[str] = typer.Option(None, "--naive-sql", help="Unsafe SQL hint for planner context"),
 ):
-    """Run the full Migrova migration agent for a schema change."""
+    """Run the full Migr-Ova migration agent for a schema change."""
     from .config import get_settings
     from .models import SchemaChangeRequest
-    from .agent.graph import MigrovaAgent
+    from .agent.graph import Migr-OvaAgent
 
     col_list = [c.strip() for c in columns.split(",")] if columns else []
 
@@ -100,7 +100,7 @@ def migrate(
         naive_sql_hint=naive_sql,
     )
 
-    agent = MigrovaAgent(
+    agent = Migr-OvaAgent(
         no_sie=no_sie,
         non_interactive=non_interactive,
         auto_approve=auto_approve,
@@ -219,9 +219,9 @@ def audit(
 
 @app.command()
 def serve():
-    """Start the Migrova MCP server on stdio."""
+    """Start the Migr-Ova MCP server on stdio."""
     from .mcp_server import run_mcp_server
-    console.print("[cyan]Starting Migrova MCP server on stdio...[/]")
+    console.print("[cyan]Starting Migr-Ova MCP server on stdio...[/]")
     asyncio.run(run_mcp_server())
 
 

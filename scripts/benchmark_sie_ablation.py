@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from migrova.config import get_settings
 from migrova.models import SchemaChangeRequest
-from migrova.agent.graph import MigrovaAgent
+from migrova.agent.graph import Migr-OvaAgent
 
 console = Console()
 app = typer.Typer()
@@ -75,7 +75,7 @@ BENCHMARK_CASES = [
 
 async def run_single_benchmark(request: SchemaChangeRequest, with_sie: bool) -> dict[str, Any]:
     """Run one migration benchmark and return metrics."""
-    agent = MigrovaAgent(
+    agent = Migr-OvaAgent(
         no_sie=not with_sie,
         non_interactive=True,
         auto_approve=True,
@@ -166,7 +166,7 @@ def _generate_markdown_table(
         return str(v)
 
     lines = [
-        "# Migrova: SIE vs. Baseline Ablation Benchmark",
+        "# Migr-Ova: SIE vs. Baseline Ablation Benchmark",
         "",
         "| Metric | With SIE | Without SIE (LLM only) | Improvement |",
         "|--------|----------|------------------------|-------------|",
@@ -243,7 +243,7 @@ def main(
         return with_sie_results, no_sie_results
 
     console.print(Panel(
-        "[bold]Migrova: SIE vs. Baseline Ablation Benchmark[/]\n\n"
+        "[bold]Migr-Ova: SIE vs. Baseline Ablation Benchmark[/]\n\n"
         "Running Cases 1–3 with and without SIE to measure:\n"
         "• Impact localization quality\n"
         "• Migration pass rate\n"

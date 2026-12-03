@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS zl_order_items (
 
 class DatabaseSeeder:
     """
-    Seeds the Migrova test database with realistic synthetic data.
+    Seeds the Migr-Ova test database with realistic synthetic data.
 
     Uses PostgreSQL COPY for maximum throughput — typical seeding time
     for 1M rows is 3–8 seconds depending on disk speed.

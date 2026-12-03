@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Migrova Demo Runner.
+Migr-Ova Demo Runner.
 
 Runs Cases 1–5 end-to-end against the live database and prints
 rich verification reports with full audit trails.
@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from migrova.config import get_settings
 from migrova.models import SchemaChangeRequest
-from migrova.agent.graph import MigrovaAgent
+from migrova.agent.graph import Migr-OvaAgent
 
 console = Console()
 
@@ -73,7 +73,7 @@ DEMO_CASES = {
         "name": "Query-Plan Regression Detection & Remediation",
         "description": (
             "A filter change causes the status lookup query to degrade from an index scan "
-            "(<5ms) to a sequential scan (>300ms). Migrova detects the SEQ_SCAN_REGRESSION, "
+            "(<5ms) to a sequential scan (>300ms). Migr-Ova detects the SEQ_SCAN_REGRESSION, "
             "locates the ORM code via SIE rerank, adds a CONCURRENTLY index, and re-verifies."
         ),
         "table": "zl_orders",
@@ -148,7 +148,7 @@ async def run_case(case_num: int, no_sie: bool = False) -> dict:
         return await _run_case_5_abstention(request, case)
     else:
         # Standard migration cases
-        agent = MigrovaAgent(
+        agent = Migr-OvaAgent(
             no_sie=no_sie,
             non_interactive=True,
             auto_approve=True,  # Auto-approve in demo mode
@@ -237,7 +237,7 @@ async def _run_case_5_abstention(request: SchemaChangeRequest, case: dict) -> di
     os.environ["SIE_CONFIDENCE_THRESHOLD"] = "0.95"  # Very high — almost guaranteed to abstain
 
     try:
-        agent = MigrovaAgent(
+        agent = Migr-OvaAgent(
             non_interactive=True,
             auto_approve=False,
         )
@@ -285,7 +285,7 @@ def main(
     no_sie: bool = typer.Option(False, "--no-sie", help="Ablation mode: disable SIE"),
     output: str = typer.Option(None, "--output", "-o", help="Save results to JSON file"),
 ):
-    """Run Migrova demo cases against the live database."""
+    """Run Migr-Ova demo cases against the live database."""
     if case == "all":
         cases_to_run = [1, 2, 3, 4, 5]
     else:

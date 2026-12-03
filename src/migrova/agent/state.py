@@ -1,5 +1,5 @@
 """
-Agent state schema for the Migrova state machine.
+Agent state schema for the Migr-Ova state machine.
 
 The AgentState is the single source of truth passed between all graph nodes.
 """
@@ -20,7 +20,7 @@ from ..models import (
 
 
 class AgentState(BaseModel):
-    """Complete state of a Migrova agent run."""
+    """Complete state of a Migr-Ova agent run."""
 
     # Input
     request: SchemaChangeRequest

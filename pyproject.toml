@@ -9,7 +9,7 @@ description = "Autonomous zero-downtime PostgreSQL migration & query-plan verifi
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Migrova Team" }]
+authors = [{ name = "Migr-Ova Team" }]
 
 dependencies = [
     # Core
@@ -58,7 +58,7 @@ dev = [
 ]
 
 [project.scripts]
-migrova = "migrova.cli:app"
+Migr-Ova = "migrova.cli:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/migrova"]
