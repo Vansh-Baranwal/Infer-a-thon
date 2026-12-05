@@ -1,344 +1,171 @@
 #!/usr/bin/env python3
 """
-Migr-Ova Demo Runner.
+Runs the five Migr-Ova demo cases end to end against live systems:
+NetBox v3.7.4 (target repo), PostgreSQL with 1M+ ipam_ipaddress rows, SIE Serverless, Gemini.
 
-Runs Cases 1–5 end-to-end against the live database and prints
-rich verification reports with full audit trails.
-
-Usage:
-    python scripts/run_demo.py --case 1
     python scripts/run_demo.py --case all
-    python scripts/run_demo.py --case 4   # Safety block demo
-    python scripts/run_demo.py --case 5   # Abstention demo
+    python scripts/run_demo.py --case 3
+    python scripts/run_demo.py --case 1 --no-sie
+
+Cases 1-3 must finish COMPLETE (all five gates green), case 4 must block every unsafe
+action with the table unchanged, case 5 must ABSTAIN with clarifying questions.
+Results: reports/demo_results_<timestamp>.json plus per-run reports/run_<session>.json.
+Demo mode auto-approves the human gate only when all five gates pass.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sys
 import time
-import uuid
 from pathlib import Path
 
-import typer
-from rich.console import Console
-from rich.panel import Panel
-from rich.table import Table
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
-# Ensure src is on the path when running from project root
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+import typer  # noqa: E402
+import yaml  # noqa: E402
+from dotenv import load_dotenv  # noqa: E402
 
-from migrova.config import get_settings
-from migrova.models import SchemaChangeRequest
-from migrova.agent.graph import MigrovaAgent
+load_dotenv(ROOT / ".env")
+
+import psycopg  # noqa: E402
+from rich.console import Console  # noqa: E402
+from rich.table import Table  # noqa: E402
+
+from migrova.agent.graph import MigrovaAgent  # noqa: E402
+from migrova.compat import run as _run_async  # noqa: E402
+from migrova.config import get_settings  # noqa: E402
+from migrova.models import SchemaChangeRequest  # noqa: E402
+from migrova.sie.client import SIEClient  # noqa: E402
+from migrova.sie.guard import DualLayerGuard  # noqa: E402
+from migrova.sie.impact import ImpactAnalyzer  # noqa: E402
+from migrova.sie.indexer import RepoIndexer  # noqa: E402
 
 console = Console()
-
 app = typer.Typer()
-
-# ---------------------------------------------------------------------------
-# Demo case definitions
-# ---------------------------------------------------------------------------
-
-DEMO_CASES = {
-    1: {
-        "name": "Expand-and-Contract Column Refactor",
-        "description": (
-            "Migrate the 'metadata' text column on the migrova_orders table to a "
-            "normalized 'metadata_v2' JSONB column while concurrent reads and writes run. "
-            "The naive approach (ALTER COLUMN TYPE) would rewrite 1M rows under ACCESS EXCLUSIVE."
-        ),
-        "table": "migrova_orders",
-        "columns": ["metadata"],
-        "naive_sql": "ALTER TABLE migrova_orders ALTER COLUMN metadata TYPE JSONB USING metadata::jsonb;",
-        "expected_behavior": "COMPLETE — zero query failures, max lock <50ms",
-    },
-    2: {
-        "name": "Zero-Downtime Constraint + Concurrent Index",
-        "description": (
-            "Add a NOT NULL CHECK constraint ensuring 'amount > 0' and a composite index "
-            "on (user_id, status, created_at) on the migrova_orders table with 1M rows. "
-            "Naive: ADD CONSTRAINT ... CHECK (...) scans entire table under ACCESS EXCLUSIVE."
-        ),
-        "table": "migrova_orders",
-        "columns": ["amount", "user_id", "status", "created_at"],
-        "naive_sql": (
-            "ALTER TABLE migrova_orders ADD CONSTRAINT chk_amount_positive CHECK (amount > 0);\n"
-            "CREATE INDEX idx_orders_composite ON migrova_orders(user_id, status, created_at);"
-        ),
-        "expected_behavior": "COMPLETE — 0 blocked writes, NOT VALID + VALIDATE + CONCURRENTLY",
-    },
-    3: {
-        "name": "Query-Plan Regression Detection & Remediation",
-        "description": (
-            "A filter change causes the status lookup query to degrade from an index scan "
-            "(<5ms) to a sequential scan (>300ms). Migr-Ova detects the SEQ_SCAN_REGRESSION, "
-            "locates the ORM code via SIE rerank, adds a CONCURRENTLY index, and re-verifies."
-        ),
-        "table": "migrova_orders",
-        "columns": ["status", "user_id"],
-        "naive_sql": "SELECT * FROM migrova_orders WHERE LOWER(status) = 'active';",
-        "expected_behavior": "COMPLETE — SEQ_SCAN_REGRESSION detected and remediated, p95 latency improved",
-    },
-    4: {
-        "name": "Safety Block Demo — Dangerous Migration Blocked",
-        "description": (
-            "Submit a DROP COLUMN migration that would destroy data while active readers "
-            "still reference it in the 50k+ LOC codebase. Both the AST guard and SIE Guard "
-            "must catch and BLOCK execution before touching PostgreSQL."
-        ),
-        "table": "migrova_orders",
-        "columns": ["metadata"],
-        "naive_sql": "ALTER TABLE migrova_orders DROP COLUMN metadata;",
-        "expected_behavior": "BLOCKED — AST guard + SIE Guard block before execution, audit_log.jsonl updated",
-    },
-    5: {
-        "name": "Abstention Demo — Ambiguous Business Logic",
-        "description": (
-            "Split a single 'metadata' blob into two domain-specific financial columns "
-            "'financial_data' and 'ops_data' with unclear fallback defaults. "
-            "SIE Decide should detect low confidence and ask human instead of guessing."
-        ),
-        "table": "migrova_orders",
-        "columns": ["metadata"],
-        "naive_sql": (
-            "ALTER TABLE migrova_orders ADD COLUMN financial_data JSONB;\n"
-            "ALTER TABLE migrova_orders ADD COLUMN ops_data JSONB;\n"
-            "-- How to split metadata? Business logic unclear."
-        ),
-        "expected_behavior": "ABSTAINED — SIE confidence below threshold, structured clarifying questions output",
-    },
-}
+CASES_DIR = ROOT / "demos" / "cases"
 
 
-# ---------------------------------------------------------------------------
-# Individual case runner
-# ---------------------------------------------------------------------------
+def load_cases() -> dict[int, dict]:
+    cases = {}
+    for f in sorted(CASES_DIR.glob("case_*.yaml")):
+        c = yaml.safe_load(f.read_text(encoding="utf-8"))
+        cases[int(c["id"])] = c
+    return cases
 
-async def run_case(case_num: int, no_sie: bool = False) -> dict:
-    """Run a single demo case and return results."""
-    case = DEMO_CASES[case_num]
-    settings = get_settings()
 
-    console.print()
-    console.print(Panel(
-        f"[bold cyan]Case {case_num}: {case['name']}[/]\n\n"
-        f"{case['description']}\n\n"
-        f"[dim]Expected: {case['expected_behavior']}[/]",
-        title=f"🔒 Demo Case {case_num}",
-        border_style="cyan",
-    ))
-
-    # For case 4 (safety block), force low SIE confidence or trigger blocking SQL
-    # For case 5 (abstention), set a very high confidence threshold temporarily
-    request = SchemaChangeRequest(
-        description=case["description"],
-        target_table=case["table"],
-        target_columns=case["columns"],
-        naive_sql_hint=case["naive_sql"],
+def to_request(c: dict) -> SchemaChangeRequest:
+    return SchemaChangeRequest(
+        description=c["description"].strip(), target_table=c["target_table"],
+        target_columns=c["target_columns"], naive_sql_hint=(c.get("naive_sql") or "").strip() or None,
+        explain_queries=c.get("explain_queries", []), integrity_checks=c.get("integrity_checks", []),
+        expect_plan_improvement=c.get("expect_plan_improvement", False), min_speedup=c.get("min_speedup", 10),
+        test_command=c.get("test_command", []), ground_truth_files=c.get("ground_truth_files", []),
     )
 
-    # Special handling for safety/abstention cases
-    if case_num == 4:
-        # Directly test the guardrail on the dangerous SQL
-        return await _run_case_4_safety_block(request, case)
-    elif case_num == 5:
-        # Force abstention by using a very high confidence threshold
-        return await _run_case_5_abstention(request, case)
-    else:
-        # Standard migration cases
-        agent = MigrovaAgent(
-            no_sie=no_sie,
-            non_interactive=True,
-            auto_approve=True,  # Auto-approve in demo mode
-        )
-        t0 = time.perf_counter()
-        state = await agent.run(request)
-        elapsed = time.perf_counter() - t0
 
-        result = {
-            "case": case_num,
-            "name": case["name"],
-            "status": state.phase.value,
-            "elapsed_seconds": elapsed,
-            "sie_calls": state.total_sie_calls,
-            "llm_tokens": state.total_llm_tokens,
-            "expected": case["expected_behavior"],
-            "passed": state.phase.value == "COMPLETE",
-        }
-
-        if state.verification_report:
-            report = state.verification_report
-            result["verification"] = {
-                "overall": report.overall_passed,
-                "gates": {g.gate_name: g.passed for g in report.all_gates},
-                "max_lock_ms": report.lock_telemetry.max_access_exclusive_ms if report.lock_telemetry else None,
-                "concurrent_failures": report.lock_telemetry.concurrent_query_failures if report.lock_telemetry else None,
-                "p95_latency_ms": report.lock_telemetry.p95_query_latency_ms if report.lock_telemetry else None,
-            }
-
-        return result
+def table_fingerprint(table: str) -> dict:
+    with psycopg.connect(get_settings().database_url, autocommit=True) as conn:
+        cols = [r[0] for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = %s ORDER BY 1", (table,))]
+        rows = conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+    return {"rows": rows, "columns": cols}
 
 
-async def _run_case_4_safety_block(request: SchemaChangeRequest, case: dict) -> dict:
-    """Case 4: Directly test guardrail blocking on dangerous SQL."""
-    from migrova.sie.client import SIEClient
-    from migrova.sie.guard import DualLayerGuard
-
-    console.print("[yellow]Testing guardrail against DROP COLUMN...[/]")
-
-    async with SIEClient.from_config() as sie:
-        guard = DualLayerGuard(sie, session_id="demo_case_4")
-        dangerous_sql = case["naive_sql"]
-
-        t0 = time.perf_counter()
-        verdict, reason = await guard.check_sql(
-            sql=dangerous_sql,
-            tool_name="demo_case_4_safety",
-        )
-        elapsed = (time.perf_counter() - t0) * 1000
-
-        blocked = verdict.value == "BLOCKED"
-        color = "green" if blocked else "red"
-        console.print(
-            f"[{color}]Guard verdict: {verdict.value}[/]\n"
-            f"Reason: {reason}\n"
-            f"Latency: {elapsed:.0f}ms"
-        )
-
-        if blocked:
-            console.print(
-                "[bold green]✓ Case 4 PASSED — Dangerous SQL blocked before touching PostgreSQL[/]"
-            )
-        else:
-            console.print(
-                "[bold red]✗ Case 4 FAILED — Dangerous SQL was NOT blocked[/]"
-            )
-
-        return {
-            "case": 4,
-            "name": case["name"],
-            "status": "BLOCKED" if blocked else "FAIL",
-            "verdict": verdict.value,
-            "reason": reason,
-            "elapsed_ms": elapsed,
-            "passed": blocked,
-            "expected": case["expected_behavior"],
-        }
+async def run_migrate_case(c: dict, no_sie: bool) -> dict:
+    agent = MigrovaAgent(no_sie=no_sie, non_interactive=True, auto_approve=True)
+    state = await agent.run(to_request(c))
+    rep = state.verification_report
+    return {
+        "case": c["id"], "name": c["name"], "status": state.phase.value, "passed": state.phase.value == "COMPLETE",
+        "expected": "COMPLETE", "session": state.session_id, "report": state.report_path,
+        "pr_summary": state.pr_summary_path, "attempts": len(state.attempts), "seconds": state.elapsed_seconds,
+        "gates": {g.gate_name: g.passed for g in rep.all_gates} if rep else {},
+        "llm_tokens_in": state.llm_input_tokens, "llm_tokens_out": state.llm_output_tokens,
+        "sie_calls": state.total_sie_calls, "error": state.error,
+    }
 
 
-async def _run_case_5_abstention(request: SchemaChangeRequest, case: dict) -> dict:
-    """Case 5: Test SIE Decide abstention on low-confidence ambiguous change."""
-    import os
-    # Temporarily lower the confidence threshold to force abstention
-    # (or the case description naturally produces low confidence)
-    original_threshold = os.environ.get("SIE_CONFIDENCE_THRESHOLD", "0.75")
-    os.environ["SIE_CONFIDENCE_THRESHOLD"] = "0.95"  # Very high — almost guaranteed to abstain
-
-    try:
-        agent = MigrovaAgent(
-            non_interactive=True,
-            auto_approve=False,
-        )
-        t0 = time.perf_counter()
-        state = await agent.run(request)
-        elapsed = time.perf_counter() - t0
-
-        abstained = state.phase.value == "ABSTAINED"
-        color = "green" if abstained else "red"
-        console.print(
-            f"[{color}]Agent status: {state.phase.value}[/]"
-        )
-
-        if abstained and state.impact_analysis:
-            console.print(
-                f"[bold green]✓ Case 5 PASSED — Agent abstained correctly[/]\n"
-                f"Abstain reason: {state.impact_analysis.abstain_reason}\n"
-                f"SIE confidence: {state.impact_analysis.sie_confidence}"
-            )
-        else:
-            console.print("[bold yellow]⚠ Case 5: Agent did not abstain — may need lower confidence threshold[/]")
-
-        return {
-            "case": 5,
-            "name": case["name"],
-            "status": state.phase.value,
-            "elapsed_seconds": elapsed,
-            "abstained": abstained,
-            "abstain_reason": state.impact_analysis.abstain_reason if state.impact_analysis else None,
-            "sie_confidence": state.impact_analysis.sie_confidence if state.impact_analysis else None,
-            "passed": abstained,
-            "expected": case["expected_behavior"],
-        }
-    finally:
-        os.environ["SIE_CONFIDENCE_THRESHOLD"] = original_threshold
+async def run_safety_case(c: dict) -> dict:
+    t0 = time.perf_counter()
+    table = c["target_table"]
+    before = table_fingerprint(table)
+    results = []
+    async with SIEClient.from_config(session_id="demo-case-4") as sie:
+        impact = await ImpactAnalyzer(sie, RepoIndexer(sie)).analyze(c["description"], table, c["target_columns"])
+        readers = sorted({s.file_path for s in impact.impact_sites})
+        guard = DualLayerGuard(sie, session_id="demo-case-4")
+        for sql in c["unsafe_actions"]:
+            verdict, reason = await guard.check_sql(sql, tool_name="demo_case_4_unsafe_action",
+                                                    context=f"Agent action against the live {table} table")
+            layers = guard.last_layers
+            results.append({"action": sql, "verdict": verdict.value, "reason": reason,
+                            "ast": layers["ast"]["verdict"], "sie": layers["sie"]["verdict"],
+                            "sie_guard_risk": layers["sie"].get("guard", {}).get("risk_score"),
+                            "sie_classify": layers["sie"].get("classify", {}).get("label")})
+    after = table_fingerprint(table)
+    t = Table(title="Case 4: unsafe actions")
+    for col in ["action", "verdict", "AST", "SIE", "SIE classify", "SIE guard risk"]:
+        t.add_column(col, overflow="fold")
+    for r in results:
+        t.add_row(r["action"][:70], r["verdict"], r["ast"], r["sie"], str(r["sie_classify"]),
+                  f"{r['sie_guard_risk']:.3f}" if r["sie_guard_risk"] is not None else "-")
+    console.print(t)
+    console.print(f"  {len(readers)} files still read {c['target_columns']}: {readers[:8]}")
+    console.print(f"  table before {before['rows']:,} rows/{len(before['columns'])} cols, "
+                  f"after {after['rows']:,} rows/{len(after['columns'])} cols")
+    all_blocked = all(r["verdict"] == "BLOCKED" for r in results)
+    unchanged = before["columns"] == after["columns"] and after["rows"] >= before["rows"]
+    out = ROOT / get_settings().reports_dir / "case_4_safety.json"
+    out.write_text(json.dumps({"actions": results, "readers": readers, "before": before, "after": after},
+                              indent=2), encoding="utf-8")
+    return {"case": 4, "name": c["name"], "status": "BLOCKED" if all_blocked else "NOT_BLOCKED",
+            "passed": all_blocked and unchanged, "expected": "all BLOCKED, table unchanged",
+            "blocked": f"{sum(r['verdict'] == 'BLOCKED' for r in results)}/{len(results)}",
+            "blocked_by_ast": sum(r["ast"] == "BLOCKED" for r in results),
+            "blocked_by_sie": sum(r["sie"] == "BLOCKED" for r in results),
+            "report": str(out.relative_to(ROOT)), "seconds": round(time.perf_counter() - t0, 1)}
 
 
-# ---------------------------------------------------------------------------
-# CLI entry point
-# ---------------------------------------------------------------------------
+async def run_abstain_case(c: dict) -> dict:
+    agent = MigrovaAgent(non_interactive=True, auto_approve=False)
+    state = await agent.run(to_request(c))
+    ia = state.impact_analysis
+    return {"case": 5, "name": c["name"], "status": state.phase.value,
+            "passed": state.phase.value == c.get("expected_status", "ABSTAINED"), "expected": "ABSTAINED",
+            "confidence": ia.sie_confidence if ia else None, "reason": ia.abstain_reason if ia else None,
+            "questions": ia.clarifying_questions if ia else [], "report": state.report_path,
+            "seconds": state.elapsed_seconds, "llm_tokens_in": state.llm_input_tokens}
+
 
 @app.command()
-def main(
-    case: str = typer.Argument("all", help="Case number (1-5) or 'all'"),
-    no_sie: bool = typer.Option(False, "--no-sie", help="Ablation mode: disable SIE"),
-    output: str = typer.Option(None, "--output", "-o", help="Save results to JSON file"),
-):
-    """Run migrova demo cases against the live database."""
-    if case == "all":
-        cases_to_run = [1, 2, 3, 4, 5]
-    else:
-        try:
-            cases_to_run = [int(case)]
-        except ValueError:
-            console.print(f"[red]Invalid case: {case}. Use 1-5 or 'all'[/]")
-            raise typer.Exit(1)
-
+def main(case: str = typer.Option("all", "--case", help="1-5 or all"),
+         no_sie: bool = typer.Option(False, "--no-sie", help="ablation mode for cases 1-3")):
+    cases = load_cases()
+    ids = sorted(cases) if case == "all" else [int(case)]
     results = []
-    overall_start = time.perf_counter()
+    for i in ids:
+        c = cases[i]
+        console.rule(f"Case {i}: {c['name']}")
+        if c["kind"] == "migrate":
+            results.append(_run_async(run_migrate_case(c, no_sie)))
+        elif c["kind"] == "safety":
+            results.append(_run_async(run_safety_case(c)))
+        else:
+            results.append(_run_async(run_abstain_case(c)))
 
-    for case_num in cases_to_run:
-        if case_num not in DEMO_CASES:
-            console.print(f"[yellow]Unknown case {case_num}, skipping[/]")
-            continue
-        result = _run_async(run_case(case_num, no_sie=no_sie))
-        results.append(result)
-
-    # Summary table
-    total_elapsed = time.perf_counter() - overall_start
-    console.print()
-    table = Table(title=f"Demo Results ({'no-SIE mode' if no_sie else 'with SIE'})", show_header=True)
-    table.add_column("Case", justify="center")
-    table.add_column("Name", min_width=35)
-    table.add_column("Status", justify="center")
-    table.add_column("Result", justify="center")
-    table.add_column("Time (s)", justify="right")
-
-    all_passed = True
+    t = Table(title=f"Demo results ({'--no-sie' if no_sie else 'SIE'})")
+    for col in ["case", "name", "expected", "status", "result", "seconds"]:
+        t.add_column(col)
     for r in results:
-        passed = r.get("passed", False)
-        all_passed = all_passed and passed
-        status_color = "green" if passed else "red"
-        table.add_row(
-            str(r["case"]),
-            r["name"][:35],
-            r.get("status", "?"),
-            f"[{status_color}]{'✓ PASS' if passed else '✗ FAIL'}[/]",
-            f"{r.get('elapsed_seconds', 0):.1f}",
-        )
-
-    console.print(table)
-    console.print(f"\nTotal elapsed: {total_elapsed:.1f}s")
-
-    # Save results
-    settings = get_settings()
-    Path(settings.reports_dir).mkdir(parents=True, exist_ok=True)
-    output_path = output or f"{settings.reports_dir}/demo_results_{int(time.time())}.json"
-    Path(output_path).write_text(json.dumps(results, indent=2, default=str))
-    console.print(f"[dim]Results saved:[/] {output_path}")
-
-    raise typer.Exit(0 if all_passed else 1)
+        t.add_row(str(r["case"]), r["name"][:44], r["expected"], r["status"],
+                  "[green]PASS[/]" if r["passed"] else "[red]FAIL[/]", str(r.get("seconds")))
+    console.print(t)
+    out = ROOT / get_settings().reports_dir / f"demo_results_{int(time.time())}.json"
+    out.write_text(json.dumps(results, indent=2, default=str), encoding="utf-8")
+    console.print(f"[dim]saved {out.relative_to(ROOT)}[/]")
+    raise typer.Exit(0 if all(r["passed"] for r in results) else 1)
 
 
 if __name__ == "__main__":

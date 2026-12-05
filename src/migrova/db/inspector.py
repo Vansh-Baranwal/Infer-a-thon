@@ -65,7 +65,7 @@ class SchemaInspector:
     def _connect(self) -> psycopg.Connection:
         return psycopg.connect(self.database_url, autocommit=True)
 
-    async def get_table_info(self, table_name: str, schema: str = "public") -> TableInfo:
+    def get_table_info(self, table_name: str, schema: str = "public") -> TableInfo:
         """Return comprehensive metadata for a table."""
         with self._connect() as conn:
             # Row count (fast estimate via pg_stat_user_tables)

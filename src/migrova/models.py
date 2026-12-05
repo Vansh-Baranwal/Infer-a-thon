@@ -148,6 +148,7 @@ class MigrationPlan(BaseModel):
     llm_model: str | None = None
     llm_input_tokens: int = 0
     llm_output_tokens: int = 0
+    guard_blocked: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -269,6 +270,7 @@ class VerificationReport(BaseModel):
 
     lock_telemetry: LockTelemetry | None = None
     explain_diffs: list[ExplainDiff] = Field(default_factory=list)
+    execution_log: dict[str, Any] = Field(default_factory=dict)
     test_summary: str | None = None
     duration_seconds: float = 0.0
     created_at: datetime = Field(default_factory=datetime.utcnow)

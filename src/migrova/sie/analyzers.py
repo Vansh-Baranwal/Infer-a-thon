@@ -220,8 +220,9 @@ class PlanAnalyzer:
     - seq_scan_relations: list[str] (Relation Name from Seq Scan nodes)
     """
 
-    def __init__(self, sie_client: SIEClient) -> None:
+    def __init__(self, sie_client: SIEClient, no_sie: bool = False) -> None:
         self.sie = sie_client
+        self.no_sie = no_sie
 
     async def parse_explain_json(
         self,
@@ -249,6 +250,9 @@ class PlanAnalyzer:
 
         # SIE extract tags scan nodes, tables, and indexes in a compact text
         # rendering of the plan; the entities are stored alongside the metrics.
+        if self.no_sie:
+            metrics.plan_class = await self.classify_query_plan(metrics)
+            return metrics
         try:
             summary = _plan_summary_text(metrics)
             extracted = await self.sie.extract(summary)
@@ -271,6 +275,8 @@ class PlanAnalyzer:
         if metrics.has_sort_spill:
             return QueryPlanClass.SORT_SPILL_RISK
 
+        if self.no_sie:
+            return QueryPlanClass.INDEX_OPTIMAL
         # For ambiguous cases, use SIE classify
         summary = (
             f"execution_time={metrics.execution_time_ms}ms "
@@ -303,6 +309,8 @@ class PlanAnalyzer:
         if det_class in (DDLLockClass.DESTRUCTIVE, DDLLockClass.TABLE_REWRITE_BLOCKING):
             return det_class, det_reason
 
+        if self.no_sie:
+            return det_class, det_reason
         # Layer 2: SIE classify for lower-severity cases
         try:
             result = await self.sie.classify(
