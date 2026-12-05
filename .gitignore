@@ -31,8 +31,7 @@ htmlcov/
 *.swo
 
 # Migr-Ova runtime artifacts
-.workspace/target_repo/
-.workspace/vector_store/
+.workspace/*
 logs/*.jsonl
 reports/*.json
 reports/*.md
