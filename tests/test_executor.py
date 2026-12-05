@@ -18,7 +18,7 @@ class TestSplitSql:
         )
         parts = split_sql(script)
         assert len(parts) == 2
-        assert parts[0].count(";") == 2  # semicolons inside $$ stay in the body
+        assert parts[0].count(";") == 3  # all three semicolons inside $$ stay in the body
 
     def test_tagged_dollar_quotes_and_string_literals(self):
         script = "DO $body$ BEGIN RAISE NOTICE 'a;b'; END $body$; SELECT 'x;y'"
