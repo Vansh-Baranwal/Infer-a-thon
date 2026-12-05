@@ -1,13 +1,15 @@
-**Workflow:** Zero-downtime PostgreSQL schema migration for a real Django codebase (NetBox v3.7.4, 260,999 lines): find every affected code site with SIE, plan an expand-and-contract migration with Gemini, block unsafe SQL, run the migration on a live 1M-row table under concurrent traffic, and ship only after five automated gates pass and a human approves.
-**Input:** A plain-language schema change request for a NetBox table (for example "normalize ipam_ipaddress.status into a SMALLINT status_code"), plus the acceptance checks that go with it (EXPLAIN queries, integrity queries, test command) in `demos/cases/*.yaml`.
-**Action:** SIE hybrid search + rerank over 12,514 indexed NetBox chunks, SIE decide (proceed or ask a human), Gemini plan synthesis, dual-layer guard (sqlglot AST + SIE guard/classify) on every statement, autocommit execution with lock_timeout and keyset backfill against PostgreSQL while 8 workers send NetBox-style queries, pg_locks sampling every 20 ms, NetBox's own test suite, self-heal on failure, human approval gate, git branch + PR summary.
+**Workflow:** Zero-downtime PostgreSQL schema migration for a real Django codebase (NetBox v3.7.4, 260,999 lines): find every affected code site with SIE, plan an expand-and-contract migration with Gemini, block unsafe SQL, run the migration on a live 1M-row table under concurrent traffic, and ship only after five automated gates pass and a human approves.  
+**Input:** A plain-language schema change request for a NetBox table (for example "normalize ipam_ipaddress.status into a SMALLINT status_code"), plus the acceptance checks that go with it (EXPLAIN queries, integrity queries, test command) in `demos/cases/*.yaml`.  
+**Action:** SIE hybrid search + rerank over 12,514 indexed NetBox chunks, SIE decide (proceed or ask a human), Gemini plan synthesis, dual-layer guard (sqlglot AST + SIE guard/classify) on every statement, autocommit execution with lock_timeout and keyset backfill against PostgreSQL while 8 workers send NetBox-style queries, pg_locks sampling every 20 ms, NetBox's own test suite, self-heal on failure, human approval gate, git branch + PR summary.  
 **Proof:** Every run writes `reports/run_<session>.json` (gates, lock telemetry, EXPLAIN before/after, test results, tokens) and appends to `logs/audit_log.jsonl`. Committed samples from live runs are in `reports/samples/`: all 5 demo cases pass, and the SIE ablation shows 17.6x fewer LLM input tokens, precision 0.80 vs 0.52 and recall 0.61 vs 0.36.
 
 ---
 
 # Migr-Ova
 
-Migr-Ova is an agent that plans and verifies zero-downtime PostgreSQL migrations. It runs against live systems only; no verification number on this page is simulated.
+Migr-Ova is an agent that plans and verifies zero-downtime PostgreSQL migrations.
+
+Naming: the project is Migr-Ova. Python package names and shell commands cannot contain a hyphen, so the package, CLI command, database role and git branch prefix are spelled `migrova`. It runs against live systems only; no verification number on this page is simulated.
 
 | Component | What runs |
 |---|---|
