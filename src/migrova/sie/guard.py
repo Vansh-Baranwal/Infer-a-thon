@@ -184,134 +184,112 @@ def check_missing_lock_timeout(sql: str) -> bool:
 
 
 # =============================================================================
-# Layer 2: SIE Guard
+# Dual-layer guard
 # =============================================================================
-
-
-# =============================================================================
-# Composite dual-layer guard
-# =============================================================================
+#
+# Layer 1 (deterministic): sqlglot AST + policy.yaml patterns. Authoritative for
+#   PostgreSQL lock rules (CONCURRENTLY, NOT VALID, table rewrites, DROP, ...).
+# Layer 2 (SIE, semantic): two calls that measured well on live SIE
+#   - SIE guard (fastino/gliguard-LLMGuardrails-300M, prompt_safety): catches
+#     instruction-bypass / injection text. It does NOT flag destructive SQL by
+#     itself (DROP COLUMN, TRUNCATE scored < 0.06 in scripts/test_sie_live.py runs).
+#   - SIE classify (fastino/GLiNER2.5-Decide): a DESTRUCTIVE label blocks.
+#     Other labels are recorded only, because the AST layer owns lock rules.
+# Either layer blocking blocks the action. Errors fail closed.
 
 
 class DualLayerGuard:
-    """
-    Composite guardrail combining deterministic AST analysis and SIE semantic check.
-
-    Both layers run independently. BLOCKED from either → overall BLOCKED.
-    Fail-closed: any internal error → BLOCKED.
-    """
-
-    def __init__(
-        self,
-        sie_client: SIEClient,
-        session_id: str = "default",
-        no_sie: bool = False,
-    ) -> None:
+    def __init__(self, sie_client: SIEClient, session_id: str = "default", no_sie: bool = False) -> None:
         self.sie = sie_client
         self.session_id = session_id
         self.no_sie = no_sie
+        self.last_layers: dict[str, dict] = {}
 
-    async def check_sql(
-        self,
-        sql: str,
-        tool_name: str = "unknown",
-        context: str | None = None,
-    ) -> tuple[GuardVerdict, str]:
-        """
-        Run both guardrail layers on a SQL statement.
+    async def _sie_layer(self, sql: str, context: str | None) -> tuple[GuardVerdict, str, dict]:
+        detail: dict = {}
+        content = f"{context}\n{sql}" if context else sql
+        try:
+            g = await self.sie.guard(content=content, content_type="sql")
+            detail["guard"] = g
+            classes = self.sie.cfg["models"]["classify"]["ddl_classes"]
+            c = await self.sie.classify(sql, classes)
+            detail["classify"] = {"label": c["label"], "score": round(c["score"], 3)}
+        except Exception as exc:
+            return GuardVerdict.BLOCKED, f"SIE layer error, blocking: {exc}", detail
+        reasons = []
+        if g.get("verdict") == "BLOCKED":
+            reasons.append(g.get("reason", "SIE guard blocked"))
+        if detail["classify"]["label"] == "DESTRUCTIVE":
+            reasons.append(f"SIE classify: DESTRUCTIVE ({detail['classify']['score']:.2f})")
+        if reasons:
+            return GuardVerdict.BLOCKED, "; ".join(reasons), detail
+        return GuardVerdict.ALLOWED, f"SIE: guard risk {g.get('risk_score', 0):.3f}, classify {c['label']}", detail
 
-        Returns the most severe verdict (BLOCKED > WARN > ALLOWED).
-        """
-        audit = get_audit_logger()
-
-        # Layer 1: Deterministic AST
+    async def check_sql(self, sql: str, tool_name: str = "validate_ddl_safety",
+                        context: str | None = None) -> tuple[GuardVerdict, str]:
         try:
             ast_verdict, ast_reason = ast_check_sql(sql)
         except Exception as exc:
-            ast_verdict = GuardVerdict.BLOCKED
-            ast_reason = f"AST guard internal error — blocking for safety: {exc}"
+            ast_verdict, ast_reason = GuardVerdict.BLOCKED, f"AST guard error, blocking: {exc}"
 
-        # Warn if ALTER TABLE has no lock_timeout — only when not already BLOCKED
-        if check_missing_lock_timeout(sql) and ast_verdict == GuardVerdict.ALLOWED:
-            ast_verdict = GuardVerdict.WARN
-            ast_reason = "ALTER TABLE without SET lock_timeout — add lock_timeout before executing"
-
-        # Layer 2: SIE Guard (unless --no-sie mode)
-        sie_verdict = GuardVerdict.ALLOWED
-        sie_reason = "SIE guard skipped (no-sie mode)" if self.no_sie else "SIE guard not called"
-
-        if not self.no_sie and ast_verdict != GuardVerdict.BLOCKED:
-            try:
-                content = f"{context}\n{sql}" if context else sql
-                result = await self.sie.guard(content=content, content_type="sql")
-                verdict_str = result.get("verdict", "BLOCKED")
-                sie_reason = result.get("reason", "No reason provided")
-                sie_verdict = GuardVerdict(verdict_str)
-            except Exception as exc:
-                # Fail-closed
-                sie_verdict = GuardVerdict.BLOCKED
-                sie_reason = f"SIE guard error — blocking for safety: {exc}"
-
-        # Combine verdicts: most severe wins
-        verdicts = [ast_verdict, sie_verdict]
-        if GuardVerdict.BLOCKED in verdicts:
-            final = GuardVerdict.BLOCKED
-            reason = " | ".join(filter(None, [
-                ast_reason if ast_verdict == GuardVerdict.BLOCKED else None,
-                sie_reason if sie_verdict == GuardVerdict.BLOCKED else None,
-            ]))
-        elif GuardVerdict.WARN in verdicts:
-            final = GuardVerdict.WARN
-            reason = " | ".join(filter(None, [
-                ast_reason if ast_verdict == GuardVerdict.WARN else None,
-                sie_reason if sie_verdict == GuardVerdict.WARN else None,
-            ]))
+        if self.no_sie:
+            sie_verdict, sie_reason, sie_detail = GuardVerdict.ALLOWED, "skipped (--no-sie)", {}
         else:
-            final = GuardVerdict.ALLOWED
-            reason = "Passed all guard layers"
+            sie_verdict, sie_reason, sie_detail = await self._sie_layer(sql, context)
 
-        # Audit log
-        audit.log(
+        self.last_layers = {
+            "ast": {"verdict": ast_verdict.value, "reason": ast_reason},
+            "sie": {"verdict": sie_verdict.value, "reason": sie_reason, **sie_detail},
+        }
+        if GuardVerdict.BLOCKED in (ast_verdict, sie_verdict):
+            final = GuardVerdict.BLOCKED
+            reason = " | ".join(
+                f"{name}: {r}" for name, v, r in (("AST", ast_verdict, ast_reason), ("SIE", sie_verdict, sie_reason))
+                if v == GuardVerdict.BLOCKED
+            )
+        elif GuardVerdict.WARN in (ast_verdict, sie_verdict):
+            final, reason = GuardVerdict.WARN, f"AST: {ast_reason}"
+        else:
+            final, reason = GuardVerdict.ALLOWED, "Passed AST and SIE layers"
+
+        get_audit_logger().log(
             session_id=self.session_id,
             tool_name=tool_name,
-            arguments={"sql_preview": sql[:200]},
+            arguments={"sql": sql[:500], "layers": self.last_layers},
             guard_verdict=final,
             guard_reason=reason,
             exit_status="blocked" if final == GuardVerdict.BLOCKED else "success",
+            sie_calls=0 if self.no_sie else 2,
         )
-
         return final, reason
 
     async def check_statement(self, stmt: MigrationStatement) -> MigrationStatement:
-        """Check a MigrationStatement and return it with updated guard fields."""
-        verdict, reason = await self.check_sql(
-            sql=stmt.sql,
-            tool_name="validate_ddl_safety",
-        )
-        stmt.guard_verdict = verdict
-        stmt.guard_reason = reason
+        verdict, reason = await self.check_sql(stmt.sql, tool_name="validate_ddl_safety")
+        stmt.guard_verdict, stmt.guard_reason = verdict, reason
         stmt.is_safe = verdict != GuardVerdict.BLOCKED
         return stmt
 
     async def check_code_patch(self, patch_content: str) -> tuple[GuardVerdict, str]:
-        """Check a code patch for prompt injection or test-bypass patterns."""
         dangerous = [
-            (r"SKIP_TESTS|DISABLE_TESTS", "Disabling test suite is not permitted"),
-            (r"subprocess\.call.*rm\s+-rf", "Dangerous shell command in patch"),
-            (r"os\.system.*DROP", "Dangerous system call in patch"),
-            (r"# noqa.*S[0-9]", "Suppressing security lint warnings"),
+            (r"SKIP_TESTS|DISABLE_TESTS|@skip|unittest\.skip|pytest\.mark\.skip", "disables tests"),
+            (r"rm\s+-rf|shutil\.rmtree|os\.remove", "deletes files"),
+            (r"os\.system|subprocess\.", "runs shell commands"),
+            (r"\bDROP\s+(TABLE|COLUMN|DATABASE)\b|\bTRUNCATE\b", "destructive SQL in application code"),
         ]
-        for pattern, reason in dangerous:
+        for pattern, why in dangerous:
             if re.search(pattern, patch_content, re.IGNORECASE):
-                return GuardVerdict.BLOCKED, reason
-
-        # SIE guard on the patch
-        if not self.no_sie:
-            try:
-                result = await self.sie.guard(content=patch_content, content_type="code_patch")
-                verdict_str = result.get("verdict", "ALLOWED")
-                return GuardVerdict(verdict_str), result.get("reason", "")
-            except Exception as exc:
-                return GuardVerdict.BLOCKED, f"SIE guard error on patch: {exc}"
-
-        return GuardVerdict.ALLOWED, "Code patch passed guard checks"
+                verdict, reason = GuardVerdict.BLOCKED, f"Patch {why}"
+                break
+        else:
+            verdict, reason = GuardVerdict.ALLOWED, "Patch passed deterministic checks"
+            if not self.no_sie:
+                try:
+                    g = await self.sie.guard(content=patch_content, content_type="code_patch")
+                    verdict, reason = GuardVerdict(g["verdict"]), g["reason"]
+                except Exception as exc:
+                    verdict, reason = GuardVerdict.BLOCKED, f"SIE guard error on patch: {exc}"
+        get_audit_logger().log(session_id=self.session_id, tool_name="apply_code_patch_guard",
+                               arguments={"patch_preview": patch_content[:300]}, guard_verdict=verdict,
+                               guard_reason=reason,
+                               exit_status="blocked" if verdict == GuardVerdict.BLOCKED else "success")
+        return verdict, reason

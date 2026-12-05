@@ -302,7 +302,7 @@ def main(
         if case_num not in DEMO_CASES:
             console.print(f"[yellow]Unknown case {case_num}, skipping[/]")
             continue
-        result = asyncio.run(run_case(case_num, no_sie=no_sie))
+        result = _run_async(run_case(case_num, no_sie=no_sie))
         results.append(result)
 
     # Summary table

@@ -1,61 +1,30 @@
-# Case 3: Query-Plan Regression Detection & Automatic Remediation
-
-name: "Case 3: Query-Plan Regression Detection & Remediation"
-target_table: "migrova_orders"
-target_columns:
-  - status
-  - user_id
-
+id: 3
+kind: migrate
+name: "Seq Scan regression on the dns_name__ie API filter"
+target_table: ipam_ipaddress
+target_columns: [dns_name]
 description: >
-  A case-insensitive status filter causes the ORM query to degrade from
-  an Index Scan (<5ms) to a Sequential Scan (>300ms) across 1M rows.
-  Migr-Ova detects the SEQ_SCAN_REGRESSION, locates the ORM code, adds
-  a functional index, and re-verifies p95 latency.
-
-affected_query: >
-  SELECT id, user_id, status, amount
-  FROM migrova_orders
-  WHERE LOWER(status) = 'active'
-  ORDER BY created_at DESC
-  LIMIT 100
-
-regression_trigger: >
-  The existing index idx_migrova_orders_status is on the raw status column.
-  Using LOWER(status) forces a sequential scan because PostgreSQL cannot
-  use the plain index for a function-wrapped column comparison.
-
-expected_plan:
-  detection:
-    - Run EXPLAIN ANALYZE on affected query
-    - SIE extract parses JSON plan metrics
-    - SIE classify returns SEQ_SCAN_REGRESSION
-    - SIE rerank finds the ORM view/queryset in 50k+ LOC codebase
-  
-  remediation:
-    sql: |
-      CREATE INDEX CONCURRENTLY idx_migrova_orders_status_lower
-        ON migrova_orders(LOWER(status));
-    or_orm_fix: >
-      Change ORM filter from LOWER(status) to status__iexact
-      (which Django handles with proper index usage on some backends)
-  
-  verification:
-    - Re-run EXPLAIN ANALYZE: should show Index Scan on new index
-    - p95 latency should drop from >300ms to <10ms
-    - Lock ceiling maintained at < 50ms
-
-expected_verification_gates:
-  gate_zero_failures: true
-  gate_lock_ceiling: true
-  gate_plan_regression: true      # Regression DETECTED and FIXED
-  gate_data_integrity: true
-  gate_test_suite: true
-
-assertions:
-  - type: explain_plan
-    query: "SELECT id FROM migrova_orders WHERE LOWER(status) = 'active' LIMIT 100"
-    expected_node: "Index Scan"
-    forbidden_node: "Seq Scan"
-  - type: latency_improvement
-    p95_before_ms: 300
-    p95_after_max_ms: 50
+  NetBox's IP address API filter /api/ipam/ip-addresses/?dns_name__ie=<name>
+  (the case-insensitive exact lookup generated for dns_name in ipam/filtersets.py)
+  makes Django emit WHERE UPPER(ipam_ipaddress.dns_name::text) = UPPER(%s). No index
+  covers that expression, so each lookup sequentially scans the 1M-row table.
+  Remove the regression without blocking writes and without changing the API.
+naive_sql: "CREATE INDEX ipam_ipaddress_dns_name_upper ON ipam_ipaddress (UPPER(dns_name::text))"
+explain_queries:
+  - "SELECT id, address, dns_name FROM ipam_ipaddress WHERE UPPER(dns_name::text) = UPPER('HOST-765400.DC1.EXAMPLE.NET')"
+expect_plan_improvement: true
+min_speedup: 10
+integrity_checks: []
+test_command: [test, ipam.tests.test_models, ipam.tests.test_filtersets, --keepdb, --no-input]
+ground_truth_files:
+  - netbox/ipam/api/serializers.py
+  - netbox/ipam/filtersets.py
+  - netbox/ipam/forms/bulk_edit.py
+  - netbox/ipam/forms/bulk_import.py
+  - netbox/ipam/forms/filtersets.py
+  - netbox/ipam/forms/model_forms.py
+  - netbox/ipam/models/ip.py
+  - netbox/ipam/search.py
+  - netbox/ipam/tables/ip.py
+  - netbox/ipam/tests/test_filtersets.py
+  - netbox/ipam/tests/test_views.py

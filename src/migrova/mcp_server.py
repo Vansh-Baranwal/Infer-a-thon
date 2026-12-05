@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .audit import get_audit_logger
+from .compat import run as _run_async
 from .config import get_settings, load_policy_config
 from .models import GuardVerdict, SchemaChangeRequest
 
@@ -419,4 +420,4 @@ async def run_mcp_server() -> None:
 
 if __name__ == "__main__":
     import asyncio
-    asyncio.run(run_mcp_server())
+    _run_async(run_mcp_server())

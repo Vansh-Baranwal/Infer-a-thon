@@ -47,8 +47,10 @@ models:
   decide:
     model_id: "fastino/GLiNER2.5-Decide"
     primitive: "extract"
-    proceed_label: "the requested change and its data mapping are fully specified"
-    abstain_label: "the business rules for transforming the data are ambiguous or unspecified"
+    # Chosen from 4 label pairs on 9 requests (5 demo cases + 4 held-out, see
+    # PROJECT_DOCUMENTATION.md). At threshold 0.75 it routed 8/9 correctly.
+    proceed_label: "precise specification with explicit names, values and rules"
+    abstain_label: "vague request that leaves the transformation rules to the implementer"
     abstain_on_error: true
 
   # Semantic safety check on generated SQL, shell commands, and patches.

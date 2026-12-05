@@ -1,56 +1,42 @@
-# Case 1: Expand-and-Contract Column Refactor
-# Migrate 'metadata' TEXT -> JSONB on a 1M-row table under concurrent load.
-
-name: "Case 1: Expand-and-Contract Column Refactor"
-target_table: "migrova_orders"
-target_columns:
-  - metadata
-
+id: 1
+kind: migrate
+name: "Expand-and-contract retype of IPAddress.status"
+target_table: ipam_ipaddress
+target_columns: [status]
 description: >
-  Migrate the 'metadata' TEXT column to 'metadata_v2' JSONB on the
-  migrova_orders table which has 1,000,000+ rows. Concurrent reads and
-  writes are running at 50+ TPS during the migration.
-
+  Normalize NetBox IPAddress.status (ipam_ipaddress.status, VARCHAR(50) holding
+  IPAddressStatusChoices values) into a new SMALLINT column status_code using the
+  mapping active=1, reserved=2, deprecated=3, dhcp=4, slaac=5. Every row inserted
+  or updated during and after the migration must keep status_code equal to the
+  mapped status, and status_code needs a btree index. The existing status column
+  stays in place until a later contract step. Do not change the Django model.
 naive_sql: >
-  ALTER TABLE migrova_orders
-    ALTER COLUMN metadata TYPE JSONB
-    USING metadata::jsonb;
-
-naive_failure_reason: >
-  ALTER COLUMN TYPE acquires ACCESS EXCLUSIVE lock and rewrites all
-  1,000,000 rows — blocking all concurrent traffic for seconds and
-  triggering client timeouts.
-
-expected_plan_phases:
-  - A_EXPAND      # Add metadata_v2 JSONB NULL column
-  - B_DUAL_WRITE  # Update ORM to write to both metadata and metadata_v2
-  - C_BACKFILL    # Keyset-paginated backfill: metadata_v2 = metadata::jsonb
-  - D_VALIDATE_SWITCH  # Switch reads to metadata_v2, verify checksums
-  - E_CONTRACT    # Deferred: drop metadata, rename metadata_v2 -> metadata
-
-expected_verification_gates:
-  gate_zero_failures: true
-  gate_lock_ceiling: true        # max ACCESS EXCLUSIVE < 50ms
-  gate_plan_regression: true     # no seq scan regressions
-  gate_data_integrity: true      # row count + checksum match
-  gate_test_suite: true
-
-concurrent_load:
-  workers: 10
-  read_ratio: 0.8
-  target_tps: 50
-  duration_seconds: 60
-
-assertions:
-  - type: lock_ceiling
-    max_ms: 50
-    lock_type: "AccessExclusiveLock"
-  - type: zero_failures
-    max_failures: 0
-  - type: row_count
-    table: migrova_orders
-    min_rows: 1000000
-  - type: column_exists
-    table: migrova_orders
-    column: metadata_v2
-    data_type: jsonb
+  ALTER TABLE ipam_ipaddress ALTER COLUMN status TYPE smallint USING (CASE status
+  WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3
+  WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 END)
+explain_queries:
+  - "SELECT id, address, status, dns_name FROM ipam_ipaddress WHERE status = 'deprecated' ORDER BY id LIMIT 50"
+  - "SELECT id, address, status, dns_name FROM ipam_ipaddress WHERE id = 500000"
+integrity_checks:
+  - name: status_code matches status on every row (including rows written during the migration)
+    sql: >
+      SELECT count(*) FROM ipam_ipaddress WHERE status_code IS DISTINCT FROM (CASE status
+      WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3
+      WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 END)
+  - name: valid btree index on status_code
+    sql: >
+      SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_index ix WHERE ix.indrelid = 'ipam_ipaddress'::regclass
+      AND ix.indisvalid AND pg_get_indexdef(ix.indexrelid) LIKE '%(status_code)%') THEN 0 ELSE 1 END
+test_command: [test, ipam.tests.test_models, ipam.tests.test_filtersets, --keepdb, --no-input]
+ground_truth_files:
+  - netbox/ipam/api/serializers.py
+  - netbox/ipam/choices.py
+  - netbox/ipam/filtersets.py
+  - netbox/ipam/forms/bulk_edit.py
+  - netbox/ipam/forms/bulk_import.py
+  - netbox/ipam/forms/filtersets.py
+  - netbox/ipam/forms/model_forms.py
+  - netbox/ipam/models/ip.py
+  - netbox/ipam/tests/test_filtersets.py
+  - netbox/ipam/tests/test_ordering.py
+  - netbox/ipam/tests/test_views.py

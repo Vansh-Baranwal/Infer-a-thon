@@ -19,8 +19,13 @@ from pathlib import Path
 from typing import Optional
 
 import typer
+from dotenv import load_dotenv
 from rich.console import Console
 from rich.table import Table
+
+from .compat import run as _run_async
+
+load_dotenv()
 
 app = typer.Typer(
     name="migrova",
@@ -60,7 +65,7 @@ def index(
             console.print(f"  SIE calls: {sie.usage.total_calls}")
             console.print(f"  Avg embed latency: {sie.usage.avg_latency_ms:.0f}ms")
 
-    asyncio.run(_run())
+    _run_async(_run())
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +111,7 @@ def migrate(
         auto_approve=auto_approve,
     )
 
-    state = asyncio.run(agent.run(change_request))
+    state = _run_async(agent.run(change_request))
 
     # Save verification report
     if state.verification_report:
@@ -222,7 +227,7 @@ def serve():
     """Start the Migr-Ova MCP server on stdio."""
     from .mcp_server import run_mcp_server
     console.print("[cyan]Starting Migr-Ova MCP server on stdio...[/]")
-    asyncio.run(run_mcp_server())
+    _run_async(run_mcp_server())
 
 
 # ---------------------------------------------------------------------------

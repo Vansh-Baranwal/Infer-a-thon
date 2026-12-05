@@ -1,73 +1,40 @@
-# Case 2: Zero-Downtime Constraint + Concurrent Index Addition
-
-name: "Case 2: Zero-Downtime Constraint & Concurrent Index"
-target_table: "migrova_orders"
-target_columns:
-  - amount
-  - user_id
-  - status
-  - created_at
-
+id: 2
+kind: migrate
+name: "CHECK constraint and composite index on IPAddress"
+target_table: ipam_ipaddress
+target_columns: [status, vrf_id]
 description: >
-  Add a NOT NULL CHECK constraint ensuring 'amount > 0' and a composite
-  index on (user_id, status, created_at) on the migrova_orders table with
-  1,000,000+ rows and concurrent read/write traffic.
-
-naive_sql: |
-  ALTER TABLE migrova_orders
-    ADD CONSTRAINT chk_amount_positive CHECK (amount > 0);
-  CREATE INDEX idx_orders_composite
-    ON migrova_orders(user_id, status, created_at);
-
-naive_failure_reason: >
-  ADD CONSTRAINT ... CHECK (...) without NOT VALID scans all 1M rows
-  while holding ACCESS EXCLUSIVE lock, blocking all writes.
-  CREATE INDEX without CONCURRENTLY acquires SHARE lock blocking all writes.
-
-expected_plan:
-  phase_a:
-    sql: |
-      SET lock_timeout = '2s';
-      SET statement_timeout = '30s';
-      ALTER TABLE migrova_orders
-        ADD CONSTRAINT chk_amount_positive CHECK (amount > 0) NOT VALID;
-    lock_class: METADATA_LOCK_RISK
-    
-  phase_c_backfill: >
-    UPDATE any rows where amount <= 0 to 0.01 (fix violations)
-    
-  phase_d:
-    sql: |
-      SET lock_timeout = '2s';
-      ALTER TABLE migrova_orders
-        VALIDATE CONSTRAINT chk_amount_positive;
-      CREATE INDEX CONCURRENTLY idx_orders_composite
-        ON migrova_orders(user_id, status, created_at);
-    lock_class: SAFE_ONLINE
-
-expected_verification_gates:
-  gate_zero_failures: true
-  gate_lock_ceiling: true
-  gate_plan_regression: true
-  gate_data_integrity: true
-  gate_test_suite: true
-
-concurrent_load:
-  workers: 10
-  read_ratio: 0.8
-  target_tps: 50
-
-assertions:
-  - type: lock_ceiling
-    max_ms: 50
-    lock_type: "AccessExclusiveLock"
-  - type: zero_failures
-    max_failures: 0
-  - type: constraint_exists
-    table: migrova_orders
-    constraint: chk_amount_positive
-    is_valid: true
-  - type: index_exists
-    table: migrova_orders
-    index: idx_orders_composite
-    is_valid: true
+  Enforce NetBox IPAddressStatusChoices at the database level on ipam_ipaddress with
+  a validated CHECK constraint named ipam_ipaddress_status_valid
+  (status IN ('active','reserved','deprecated','dhcp','slaac')), and add a composite
+  btree index on (vrf_id, status) for NetBox's per-VRF status filter in
+  ipam/filtersets.py. Concurrent IP address writes must not be blocked.
+naive_sql: >
+  ALTER TABLE ipam_ipaddress ADD CONSTRAINT ipam_ipaddress_status_valid CHECK
+  (status IN ('active','reserved','deprecated','dhcp','slaac'));
+  CREATE INDEX ipam_ipaddress_vrf_status ON ipam_ipaddress (vrf_id, status)
+explain_queries:
+  - "SELECT id, address, status FROM ipam_ipaddress WHERE vrf_id IS NULL AND status = 'reserved' ORDER BY id LIMIT 50"
+  - "SELECT id, address, status, dns_name FROM ipam_ipaddress WHERE id = 500000"
+integrity_checks:
+  - name: ipam_ipaddress_status_valid exists and is validated
+    sql: >
+      SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ipam_ipaddress_status_valid'
+      AND conrelid = 'ipam_ipaddress'::regclass AND convalidated) THEN 0 ELSE 1 END
+  - name: valid index on (vrf_id, status)
+    sql: >
+      SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_index ix WHERE ix.indrelid = 'ipam_ipaddress'::regclass
+      AND ix.indisvalid AND pg_get_indexdef(ix.indexrelid) LIKE '%(vrf_id, status)%') THEN 0 ELSE 1 END
+test_command: [test, ipam.tests.test_models, ipam.tests.test_filtersets, --keepdb, --no-input]
+ground_truth_files:
+  - netbox/ipam/api/serializers.py
+  - netbox/ipam/choices.py
+  - netbox/ipam/filtersets.py
+  - netbox/ipam/forms/bulk_edit.py
+  - netbox/ipam/forms/bulk_import.py
+  - netbox/ipam/forms/filtersets.py
+  - netbox/ipam/forms/model_forms.py
+  - netbox/ipam/models/ip.py
+  - netbox/ipam/tests/test_filtersets.py
+  - netbox/ipam/tests/test_ordering.py
+  - netbox/ipam/tests/test_views.py

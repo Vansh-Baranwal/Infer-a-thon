@@ -252,7 +252,7 @@ def main(
         border_style="cyan",
     ))
 
-    with_sie_results, no_sie_results = asyncio.run(_run_all())
+    with_sie_results, no_sie_results = _run_async(_run_all())
 
     with_sie_agg = _compute_aggregate(with_sie_results)
     no_sie_agg = _compute_aggregate(no_sie_results) if no_sie_results else {}

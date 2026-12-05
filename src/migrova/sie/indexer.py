@@ -9,6 +9,7 @@ computes SIE dense + sparse embeddings, and stores them in a Qdrant collection
 from __future__ import annotations
 
 import ast
+import json
 import hashlib
 import os
 import re
@@ -223,230 +224,165 @@ def scan_repo(repo_path: str | Path) -> Iterator[tuple[Path, str]]:
 # Main Indexer
 # ---------------------------------------------------------------------------
 
+RRF_K = 60
+
+
 class RepoIndexer:
     """
-    Indexes a code repository using SIE dense + sparse embeddings.
+    Indexes a repository with SIE dense + sparse embeddings (BAAI/bge-m3) into
+    embedded Qdrant on disk, and answers hybrid queries by fusing the dense and
+    sparse rankings with reciprocal rank fusion.
 
-    Stores results in Qdrant (or falls back to in-memory FAISS).
+    Qdrant runs in local mode (QdrantClient(path=...)), so no server is needed.
+    If QDRANT_URL points at a reachable server, that server is used instead.
     """
 
     COLLECTION_NAME = "migrova_repo"
 
     def __init__(self, sie_client: SIEClient, vector_store_path: str | None = None) -> None:
         self.sie = sie_client
-        self.vector_store_path = vector_store_path or get_settings().vector_store_path
+        self.vector_store_path = Path(vector_store_path or get_settings().vector_store_path)
         self._py_chunker = PythonChunker()
         self._sql_chunker = SQLChunker()
-        self._qdrant: "QdrantClient | None" = None  # type: ignore[name-defined]
-        self._faiss_index = None  # fallback
-        self._chunks: list[CodeChunk] = []
-        self._embeddings: list[list[float]] = []
+        self._qdrant = None
+        self.backend = "none"
+
+    # -- storage ---------------------------------------------------------------
 
     def _get_qdrant(self):
-        """Return Qdrant client using embedded (on-disk) mode, HTTP, or in-memory."""
         if self._qdrant is not None:
             return self._qdrant
-        try:
-            from qdrant_client import QdrantClient
-            from qdrant_client.models import Distance, VectorParams
+        from qdrant_client import QdrantClient
 
-            qdrant_url = get_settings().qdrant_url
-            if qdrant_url:
-                # Try HTTP server first
-                try:
-                    client = QdrantClient(url=qdrant_url, timeout=3)
-                    client.get_collections()  # probe
-                    self._qdrant = client
-                    print(f"[indexer] Connected to Qdrant HTTP at {qdrant_url}")
-                except Exception:
-                    print(f"[indexer] Qdrant HTTP unavailable at {qdrant_url}, falling back to embedded disk mode")
-                    qdrant_url = ""
-
-            if not qdrant_url:
-                # Embedded on-disk mode — works on Windows without Docker
-                db_path = str(Path(self.vector_store_path) / "qdrant_db")
-                Path(db_path).mkdir(parents=True, exist_ok=True)
-                self._qdrant = QdrantClient(path=db_path)
-                print(f"[indexer] Using embedded Qdrant at {db_path}")
-
-            # Create collection if it doesn't exist
-            collections = [c.name for c in self._qdrant.get_collections().collections]
-            if self.COLLECTION_NAME not in collections:
-                dim = self.sie.cfg["models"]["embed"].get("dense_dim", 384)
-                self._qdrant.create_collection(
-                    collection_name=self.COLLECTION_NAME,
-                    vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
-                )
-        except Exception as exc:
-            print(f"[indexer] Qdrant unavailable, using in-memory fallback: {exc}")
-            self._qdrant = None
+        url = get_settings().qdrant_url
+        if url:
+            try:
+                client = QdrantClient(url=url, timeout=3)
+                client.get_collections()
+                self._qdrant, self.backend = client, f"qdrant-http:{url}"
+                return self._qdrant
+            except Exception:
+                pass
+        path = self.vector_store_path / "qdrant_db"
+        path.mkdir(parents=True, exist_ok=True)
+        self._qdrant, self.backend = QdrantClient(path=str(path)), f"qdrant-embedded:{path}"
         return self._qdrant
 
+    def _create_collection(self) -> None:
+        from qdrant_client.models import Distance, SparseVectorParams, VectorParams
+
+        q = self._get_qdrant()
+        if q.collection_exists(self.COLLECTION_NAME):
+            q.delete_collection(self.COLLECTION_NAME)
+        q.create_collection(
+            self.COLLECTION_NAME,
+            vectors_config={"dense": VectorParams(size=self.sie.cfg["models"]["embed"]["dense_dim"],
+                                                  distance=Distance.COSINE)},
+            sparse_vectors_config={"sparse": SparseVectorParams()},
+        )
+
+    def indexed_count(self) -> int:
+        q = self._get_qdrant()
+        if not q.collection_exists(self.COLLECTION_NAME):
+            return 0
+        return q.count(self.COLLECTION_NAME, exact=True).count
+
+    # -- chunking --------------------------------------------------------------
+
     def chunk_repo(self, repo_path: str | Path) -> list[CodeChunk]:
-        """Scan and chunk the entire repository."""
-        all_chunks: list[CodeChunk] = []
-        for file_path, content in scan_repo(repo_path):
-            if file_path.suffix in PYTHON_EXTS:
-                chunks = self._py_chunker.chunk_file(file_path, content)
-            else:
-                chunks = self._sql_chunker.chunk_file(file_path, content)
-            all_chunks.extend(chunks)
-        return all_chunks
+        root = Path(repo_path)
+        chunks: list[CodeChunk] = []
+        for file_path, content in scan_repo(root):
+            rel = file_path.relative_to(root).as_posix()
+            chunker = self._py_chunker if file_path.suffix in PYTHON_EXTS else self._sql_chunker
+            for c in chunker.chunk_file(Path(rel), content):
+                c.file_path = rel
+                chunks.append(c)
+        return chunks
+
+    @staticmethod
+    def _embed_text(c: CodeChunk) -> str:
+        name = c.metadata.get("node_name", "")
+        return f"{c.file_path} {name}\n{c.content}"
+
+    # -- indexing --------------------------------------------------------------
 
     async def index_repo(self, repo_path: str | Path, force_reindex: bool = False) -> int:
-        """
-        Index all code chunks from repo_path into the vector store.
-
-        Returns the number of chunks indexed.
-        """
         from rich.console import Console
-        from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
+        from rich.progress import BarColumn, Progress, TaskProgressColumn, TextColumn, TimeElapsedColumn
 
         console = Console()
-        console.print(f"[bold cyan]Scanning repository:[/] {repo_path}")
+        if not force_reindex and self.indexed_count() > 0:
+            n = self.indexed_count()
+            console.print(f"[yellow]Index already holds {n:,} chunks ({self.backend}); use --force to rebuild[/]")
+            return n
 
         chunks = self.chunk_repo(repo_path)
-        console.print(f"[green]Found {len(chunks)} chunks to index[/]")
+        console.print(f"[cyan]{len(chunks):,} chunks from {repo_path}[/]")
+        self._create_collection()
 
-        if not chunks:
-            return 0
+        with Progress(TextColumn("SIE encode"), BarColumn(), TaskProgressColumn(), TimeElapsedColumn(),
+                      console=console) as progress:
+            task = progress.add_task("encode", total=len(chunks))
+            vectors = await self.sie.encode_batch(
+                [self._embed_text(c) for c in chunks], on_progress=lambda n: progress.advance(task, n)
+            )
 
-        self._chunks = chunks
-        texts = [c.content for c in chunks]
+        from qdrant_client.models import PointStruct, SparseVector
 
-        # Compute dense embeddings in batches
-        console.print("[cyan]Computing SIE dense embeddings...[/]")
-        dense_embeddings = await self.sie.embed_batch(texts, sparse=False)
+        q = self._get_qdrant()
+        points = [
+            PointStruct(
+                id=i,
+                vector={"dense": v["dense"],
+                        "sparse": SparseVector(indices=v["sparse"]["indices"], values=v["sparse"]["values"])},
+                payload={"chunk_id": c.chunk_id, "file_path": c.file_path, "chunk_type": c.chunk_type,
+                         "content": c.content, "start_line": c.start_line, "end_line": c.end_line,
+                         "table_names": c.table_names, "node_name": c.metadata.get("node_name")},
+            )
+            for i, (c, v) in enumerate(zip(chunks, vectors))
+        ]
+        for i in range(0, len(points), 256):
+            q.upsert(self.COLLECTION_NAME, points=points[i:i + 256])
 
-        self._embeddings = dense_embeddings
-
-        # Store in Qdrant if available
-        qdrant = self._get_qdrant()
-        if qdrant is not None:
-            await self._store_in_qdrant(chunks, dense_embeddings)
-        else:
-            await self._store_in_faiss(chunks, dense_embeddings)
-
-        console.print(f"[bold green]Indexed {len(chunks)} chunks successfully[/]")
+        meta = {"repo": str(repo_path), "chunks": len(chunks), "backend": self.backend,
+                "embed_model": self.sie.cfg["models"]["embed"]["model_id"]}
+        (self.vector_store_path / "index_meta.json").write_text(json.dumps(meta, indent=2))
+        console.print(f"[bold green]Indexed {len(chunks):,} chunks into {self.backend}[/]")
         return len(chunks)
 
-    async def _store_in_qdrant(self, chunks: list[CodeChunk], embeddings: list[list[float]]) -> None:
-        """Upsert chunks into Qdrant."""
-        from qdrant_client.models import PointStruct
-        points = []
-        for i, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
-            points.append(PointStruct(
-                id=i,
-                vector=embedding,
-                payload={
-                    "chunk_id": chunk.chunk_id,
-                    "file_path": chunk.file_path,
-                    "chunk_type": chunk.chunk_type,
-                    "content": chunk.content,
-                    "start_line": chunk.start_line,
-                    "end_line": chunk.end_line,
-                    "table_names": chunk.table_names,
-                    "column_names": chunk.column_names,
-                },
-            ))
-        # Upload in batches of 256
-        batch_size = 256
-        for i in range(0, len(points), batch_size):
-            self._qdrant.upsert(
-                collection_name=self.COLLECTION_NAME,
-                points=points[i : i + batch_size],
-            )
+    # -- search ----------------------------------------------------------------
 
-    async def _store_in_faiss(self, chunks: list[CodeChunk], embeddings: list[list[float]]) -> None:
-        """Store in an in-memory FAISS index as fallback."""
-        try:
-            import numpy as np
-            import faiss  # type: ignore
-
-            dim = len(embeddings[0])
-            index = faiss.IndexFlatIP(dim)   # Inner-product (cosine after normalization)
-            vectors = np.array(embeddings, dtype=np.float32)
-            # L2-normalize for cosine similarity
-            faiss.normalize_L2(vectors)
-            index.add(vectors)
-            self._faiss_index = index
-        except ImportError:
-            # Store chunks in memory without a vector index
-            pass
-
-    async def search(
-        self,
-        query: str,
-        top_k: int = 50,
-        table_filter: str | None = None,
-    ) -> list[CodeChunk]:
-        """
-        Hybrid search: dense embedding retrieval + BM25 keyword match.
-
-        Returns top_k most relevant chunks.
-        """
-        if not self._chunks:
+    async def search(self, query: str, top_k: int = 50, table_filter: str | None = None) -> list[CodeChunk]:
+        """Hybrid search: dense and sparse rankings fused with reciprocal rank fusion."""
+        if self.indexed_count() == 0:
             return []
+        from qdrant_client.models import SparseVector
 
-        # Dense retrieval
-        query_embedding = await self.sie.embed([query], sparse=False)
-        query_vec = query_embedding[0] if query_embedding else []
+        qv = (await self.sie.encode([query]))[0]
+        q = self._get_qdrant()
+        dense = q.query_points(self.COLLECTION_NAME, query=qv["dense"], using="dense",
+                               limit=top_k * 2, with_payload=True).points
+        sparse = q.query_points(self.COLLECTION_NAME,
+                                query=SparseVector(indices=qv["sparse"]["indices"], values=qv["sparse"]["values"]),
+                                using="sparse", limit=top_k * 2, with_payload=True).points
 
-        candidates: list[tuple[float, CodeChunk]] = []
+        fused: dict[int, dict] = {}
+        for ranking, label in ((dense, "dense"), (sparse, "sparse")):
+            for rank, p in enumerate(ranking):
+                entry = fused.setdefault(p.id, {"payload": p.payload, "rrf": 0.0})
+                entry["rrf"] += 1.0 / (RRF_K + rank + 1)
+                entry[f"{label}_score"] = float(p.score)
 
-        qdrant = self._get_qdrant()
-        if qdrant is not None:
-            search_filter = None
-            if table_filter:
-                from qdrant_client.models import Filter, FieldCondition, MatchValue
-                search_filter = Filter(
-                    must=[FieldCondition(key="table_names", match=MatchValue(value=table_filter))]
-                )
-            results = qdrant.search(
-                collection_name=self.COLLECTION_NAME,
-                query_vector=query_vec,
-                limit=top_k * 2,
-                query_filter=search_filter,
-                with_payload=True,
-            )
-            for r in results:
-                # Reconstruct CodeChunk from payload
-                p = r.payload or {}
-                chunk = CodeChunk(
-                    chunk_id=p.get("chunk_id", ""),
-                    file_path=p.get("file_path", ""),
-                    chunk_type=p.get("chunk_type", "module"),
-                    content=p.get("content", ""),
-                    start_line=p.get("start_line", 0),
-                    end_line=p.get("end_line", 0),
-                    table_names=p.get("table_names", []),
-                    column_names=p.get("column_names", []),
-                )
-                candidates.append((r.score, chunk))
-        elif self._faiss_index is not None:
-            import numpy as np
-            import faiss  # type: ignore
-            vec = np.array([query_vec], dtype=np.float32)
-            faiss.normalize_L2(vec)
-            scores, indices = self._faiss_index.search(vec, min(top_k * 2, len(self._chunks)))
-            for score, idx in zip(scores[0], indices[0]):
-                if 0 <= idx < len(self._chunks):
-                    candidates.append((float(score), self._chunks[idx]))
-        else:
-            # Keyword fallback
-            query_lower = query.lower()
-            for chunk in self._chunks:
-                score = chunk.content.lower().count(query_lower)
-                if score > 0:
-                    candidates.append((float(score), chunk))
-            candidates.sort(key=lambda x: -x[0])
-
-        # Table-name filter (post-filter if not done in Qdrant)
-        if table_filter and qdrant is None:
-            candidates = [
-                (s, c) for s, c in candidates
-                if table_filter.lower() in [t.lower() for t in c.table_names]
-                or table_filter.lower() in c.content.lower()
-            ]
-
-        return [chunk for _, chunk in candidates[:top_k]]
+        ordered = sorted(fused.values(), key=lambda e: -e["rrf"])[:top_k]
+        out = []
+        for e in ordered:
+            p = e["payload"]
+            out.append(CodeChunk(
+                chunk_id=p["chunk_id"], file_path=p["file_path"], chunk_type=p["chunk_type"],
+                content=p["content"], start_line=p["start_line"], end_line=p["end_line"],
+                table_names=p.get("table_names") or [],
+                metadata={"node_name": p.get("node_name"), "rrf": e["rrf"],
+                          "dense_score": e.get("dense_score"), "sparse_score": e.get("sparse_score")},
+            ))
+        return out

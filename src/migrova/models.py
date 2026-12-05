@@ -94,6 +94,8 @@ class ImpactAnalysis(BaseModel):
     sie_confidence: float | None = None
     should_abstain: bool = False
     abstain_reason: str | None = None
+    decide_detail: dict[str, Any] = Field(default_factory=dict)
+    clarifying_questions: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -321,6 +323,13 @@ class SchemaChangeRequest(BaseModel):
     repo_path: str | None = None       # Overrides config if provided
     # Optional: direct SQL hint (agent will verify/improve it)
     naive_sql_hint: str | None = None
+    # Verification inputs, authored with the request (like a ticket's acceptance criteria)
+    explain_queries: list[str] = Field(default_factory=list)
+    integrity_checks: list[dict[str, str]] = Field(default_factory=list)   # {"name", "sql"} -> must return 0
+    expect_plan_improvement: bool = False
+    min_speedup: float = 10.0
+    test_command: list[str] = Field(default_factory=list)
+    ground_truth_files: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
