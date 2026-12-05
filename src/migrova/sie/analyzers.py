@@ -53,6 +53,25 @@ def _collect_node_types(node: PlanNode, result: list[str]) -> None:
         _collect_node_types(child, result)
 
 
+def _plan_summary_text(metrics: "ExplainMetrics") -> str:
+    """Render a plan tree as short EXPLAIN-style text lines for SIE extract."""
+    lines: list[str] = []
+
+    def walk(node: PlanNode | None, depth: int) -> None:
+        if node is None:
+            return
+        target = f" on {node.relation_name}" if node.relation_name else ""
+        index = f" using {node.index_name}" if node.index_name else ""
+        lines.append(f"{'  ' * depth}{node.node_type}{index}{target} "
+                     f"(actual time={node.actual_time_ms:.3f} rows={node.actual_rows})")
+        for child in node.children:
+            walk(child, depth + 1)
+
+    walk(metrics.plan_tree, 0)
+    lines.append(f"Execution Time: {metrics.execution_time_ms:.3f} ms")
+    return "\n".join(lines)[:2000]
+
+
 def _deterministic_parse_explain(
     plan_json: list[dict] | dict,
     sql_fingerprint: str = "",
@@ -225,27 +244,20 @@ class PlanAnalyzer:
             except json.JSONDecodeError:
                 plan_data = {}
 
-        # Try SIE extract first
+        # Numbers always come from the real plan JSON, never from a model.
+        metrics = _deterministic_parse_explain(plan_data, sql_fingerprint)
+
+        # SIE extract tags scan nodes, tables, and indexes in a compact text
+        # rendering of the plan; the entities are stored alongside the metrics.
         try:
-            extracted = await self.sie.extract(
-                text=plan_text,
-                schema_description=self.EXPLAIN_SCHEMA,
-            )
-            metrics = ExplainMetrics(
-                sql_fingerprint=sql_fingerprint,
-                execution_time_ms=float(extracted.get("execution_time_ms", 0.0)),
-                planning_time_ms=float(extracted.get("planning_time_ms", 0.0)),
-                total_cost=float(extracted.get("total_cost", 0.0)),
-                rows_returned=int(extracted.get("rows_returned", 0)),
-                has_seq_scan=bool(extracted.get("has_seq_scan", False)),
-                has_sort_spill=bool(extracted.get("has_sort_spill", False)),
-                index_scans=extracted.get("index_scans", []),
-                seq_scans=extracted.get("seq_scan_relations", []),
-                raw_plan=plan_data if isinstance(plan_data, dict) else (plan_data[0] if plan_data else {}),
-            )
-        except Exception:
-            # Deterministic fallback
-            metrics = _deterministic_parse_explain(plan_data, sql_fingerprint)
+            summary = _plan_summary_text(metrics)
+            extracted = await self.sie.extract(summary)
+            metrics.sie_entities = [
+                {"label": e.get("label"), "text": e.get("text"), "score": e.get("score")}
+                for e in extracted.get("entities", [])
+            ]
+        except Exception as exc:
+            metrics.sie_entities = [{"label": "error", "text": str(exc)[:200], "score": 0.0}]
 
         # Classify the plan
         metrics.plan_class = await self.classify_query_plan(metrics)

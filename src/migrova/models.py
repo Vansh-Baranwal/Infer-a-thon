@@ -215,6 +215,7 @@ class ExplainMetrics(BaseModel):
     seq_scans: list[str] = Field(default_factory=list)
     plan_tree: PlanNode | None = None
     raw_plan: dict[str, Any] | None = None
+    sie_entities: list[dict[str, Any]] = Field(default_factory=list)
     captured_at: datetime = Field(default_factory=datetime.utcnow)
 
 
