@@ -81,6 +81,13 @@ def split_sql(script: str) -> list[str]:
 def lock_mode_for(sql: str) -> str:
     """The table lock PostgreSQL takes for a statement (documented lock levels)."""
     s = re.sub(r"\s+", " ", sql.strip().upper())
+    if s.startswith("DO "):
+        # Conservative: report the strongest lock any DDL inside the block can take.
+        if re.search(r"\bALTER TABLE\b(?!.*VALIDATE CONSTRAINT)|\bDROP TABLE\b|\bTRUNCATE\b", s):
+            return "AccessExclusiveLock"
+        if re.search(r"\bCREATE (OR REPLACE )?TRIGGER\b|\bDROP TRIGGER\b", s):
+            return "ShareRowExclusiveLock"
+        return "none"
     if s.startswith("CREATE INDEX CONCURRENTLY") or s.startswith("CREATE UNIQUE INDEX CONCURRENTLY") \
             or s.startswith("DROP INDEX CONCURRENTLY"):
         return "ShareUpdateExclusiveLock"
@@ -195,8 +202,10 @@ class MigrationExecutor:
                            sleep_s: float = 0.05, log: ExecutionLog | None = None) -> ExecutionLog:
         """Run an idempotent keyset backfill. Template placeholders: :last_id and :batch_size."""
         log = log or ExecutionLog()
+        # Cast explicitly: psycopg sends small Python ints as smallint, and
+        # smallint + smallint overflows once ids pass 32,767.
         sql = (sql_template.strip().rstrip(";")
-               .replace(":last_id", "%(last_id)s").replace(":batch_size", "%(batch_size)s"))
+               .replace(":last_id", "%(last_id)s::bigint").replace(":batch_size", "%(batch_size)s::bigint"))
         t0 = time.perf_counter()
         async with await self._connect() as conn:
             lo, hi = await (await conn.execute(f"SELECT min(id), max(id) FROM {table}")).fetchone()
