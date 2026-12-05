@@ -1,0 +1,551 @@
+{
+  "session_id": "a5543f9a",
+  "mode": "sie",
+  "status": "COMPLETE",
+  "error": null,
+  "request": {
+    "request_id": "682627c2-d608-4d5e-b6a4-cf5c3e547523",
+    "description": "NetBox's IP address API filter /api/ipam/ip-addresses/?dns_name__ie=<name> (the case-insensitive exact lookup generated for dns_name in ipam/filtersets.py) makes Django emit WHERE UPPER(ipam_ipaddress.dns_name::text) = UPPER(%s). No index covers that expression, so each lookup sequentially scans the 1M-row table. Remove the regression without blocking writes and without changing the API.",
+    "target_table": "ipam_ipaddress",
+    "target_columns": [
+      "dns_name"
+    ],
+    "database_url": null,
+    "repo_path": null,
+    "naive_sql_hint": "CREATE INDEX ipam_ipaddress_dns_name_upper ON ipam_ipaddress (UPPER(dns_name::text))",
+    "explain_queries": [
+      "SELECT id, address, dns_name FROM ipam_ipaddress WHERE UPPER(dns_name::text) = UPPER('HOST-765400.DC1.EXAMPLE.NET')"
+    ],
+    "integrity_checks": [],
+    "expect_plan_improvement": true,
+    "min_speedup": 10.0,
+    "test_command": [
+      "test",
+      "ipam.tests.test_models",
+      "ipam.tests.test_filtersets",
+      "--keepdb",
+      "--no-input"
+    ],
+    "ground_truth_files": [
+      "netbox/ipam/api/serializers.py",
+      "netbox/ipam/filtersets.py",
+      "netbox/ipam/forms/bulk_edit.py",
+      "netbox/ipam/forms/bulk_import.py",
+      "netbox/ipam/forms/filtersets.py",
+      "netbox/ipam/forms/model_forms.py",
+      "netbox/ipam/models/ip.py",
+      "netbox/ipam/search.py",
+      "netbox/ipam/tables/ip.py",
+      "netbox/ipam/tests/test_filtersets.py",
+      "netbox/ipam/tests/test_views.py"
+    ],
+    "created_at": "2026-12-05T06:44:54.656251"
+  },
+  "elapsed_seconds": 47.45,
+  "phase_seconds": {
+    "INGEST": 2.16,
+    "IMPACT_DISCOVERY": 10.03,
+    "PLANNING": 8.1,
+    "GUARDRAIL": 0.0,
+    "SANDBOX_VERIFY": 27.15,
+    "HUMAN_APPROVAL": 0.01
+  },
+  "llm": {
+    "model": "gemini/gemini-4-hydrogen",
+    "calls": 1,
+    "input_tokens": 5057,
+    "output_tokens": 1243,
+    "prompt_chars_last": 15381
+  },
+  "sie": {
+    "calls": 8,
+    "errors": 0,
+    "by_capability": {
+      "extract": 2,
+      "embed": 1,
+      "rerank": 1,
+      "decide": 1,
+      "guard": 1,
+      "classify": 2
+    },
+    "avg_latency_ms": 917.1,
+    "credits": 49.0
+  },
+  "retrieval": {
+    "retrieved_files": [
+      "netbox/ipam/tests/test_filtersets.py",
+      "netbox/ipam/models/ip.py",
+      "netbox/ipam/filtersets.py",
+      "netbox/ipam/search.py",
+      "netbox/ipam/tables/ip.py",
+      "netbox/netbox/filtersets.py"
+    ],
+    "ground_truth_files": [
+      "netbox/ipam/api/serializers.py",
+      "netbox/ipam/filtersets.py",
+      "netbox/ipam/forms/bulk_edit.py",
+      "netbox/ipam/forms/bulk_import.py",
+      "netbox/ipam/forms/filtersets.py",
+      "netbox/ipam/forms/model_forms.py",
+      "netbox/ipam/models/ip.py",
+      "netbox/ipam/search.py",
+      "netbox/ipam/tables/ip.py",
+      "netbox/ipam/tests/test_filtersets.py",
+      "netbox/ipam/tests/test_views.py"
+    ],
+    "precision": 0.833,
+    "recall": 0.455
+  },
+  "impact": {
+    "request_id": "518a3dfc-7173-4184-86ca-802cc1970870",
+    "target_table": "ipam_ipaddress",
+    "target_columns": [
+      "dns_name"
+    ],
+    "total_files_scanned": 17,
+    "retrieval_recall_estimate": null,
+    "sie_confidence": 0.8487,
+    "should_abstain": false,
+    "abstain_reason": null,
+    "decide_detail": {
+      "proceed": true,
+      "confidence": 0.8487,
+      "reason": "",
+      "scores": {
+        "precise specification with explicit names, values and rules": 0.848658898021459,
+        "vague request that leaves the transformation rules to the implementer": 0.15134110197854111
+      }
+    },
+    "clarifying_questions": [],
+    "created_at": "2026-12-05T06:45:06.843494"
+  },
+  "plan": {
+    "plan_id": "298c6b3b-bdfb-42d7-817d-98a7c5db843d",
+    "request_id": "682627c2-d608-4d5e-b6a4-cf5c3e547523",
+    "target_table": "ipam_ipaddress",
+    "target_columns": [
+      "dns_name"
+    ],
+    "change_description": "Add a concurrent B-tree functional index on UPPER(dns_name::text) on public.ipam_ipaddress during the A_EXPAND phase so PostgreSQL satisfies case-insensitive exact lookups from /api/ipam/ip-addresses/?dns_name__ie=<name> via an index scan instead of a sequential scan, without acquiring write-blocking locks or modifying application code.",
+    "phases": [
+      "A_EXPAND"
+    ],
+    "statements": [
+      {
+        "sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS ipam_ipaddress_dns_name_upper ON public.ipam_ipaddress USING btree (UPPER(dns_name::text))",
+        "description": "Create a functional B-tree index matching Django's UPPER(dns_name::text) predicate concurrently so normal reads and writes on ipam_ipaddress are not blocked.",
+        "phase": "A_EXPAND",
+        "lock_class": null,
+        "guard_verdict": "ALLOWED",
+        "guard_reason": "Passed AST and SIE layers",
+        "is_safe": true
+      }
+    ],
+    "code_patches": [],
+    "backfill_script": null,
+    "estimated_duration_seconds": null,
+    "llm_model": "gemini/gemini-4-hydrogen",
+    "llm_input_tokens": 5057,
+    "llm_output_tokens": 1243,
+    "guard_blocked": [],
+    "created_at": "2026-12-05T06:45:13.609396"
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "passed": true,
+      "gates": {
+        "1. Zero concurrent query failures": true,
+        "2. ACCESS EXCLUSIVE < 50 ms": true,
+        "3. No query-plan regressions": true,
+        "4. Data integrity": true,
+        "5. NetBox test suite green": true
+      },
+      "patches": [],
+      "execution_error": null
+    }
+  ],
+  "verification": {
+    "session_id": "a5543f9a",
+    "migration_id": "298c6b3b-bdfb-42d7-817d-98a7c5db843d",
+    "target_table": "ipam_ipaddress",
+    "overall_passed": true,
+    "gate_zero_failures": {
+      "gate_name": "1. Zero concurrent query failures",
+      "passed": true,
+      "actual_value": 0,
+      "threshold": 0,
+      "details": "0 failed of 2508 at 278 q/s, p95 3.2 ms, max 167.9 ms"
+    },
+    "gate_lock_ceiling": {
+      "gate_name": "2. ACCESS EXCLUSIVE < 50 ms",
+      "passed": true,
+      "actual_value": 0.0,
+      "threshold": 50.0,
+      "details": "max AE 0.0 ms (statement 0.0, sampled 0.0); lock_timeout 2000 ms; 0 lock waits, longest 0.0 ms"
+    },
+    "gate_plan_regression": {
+      "gate_name": "3. No query-plan regressions",
+      "passed": true,
+      "actual_value": [],
+      "threshold": "no new Seq Scan, no 2x slowdown; Seq Scan removed and >=10x faster",
+      "details": "207.57->0.02 ms (index)"
+    },
+    "gate_data_integrity": {
+      "gate_name": "4. Data integrity",
+      "passed": true,
+      "actual_value": {
+        "before": {
+          "cold_rows": 994708,
+          "cold_checksum": "2049024300179452123960",
+          "rows_le_start_max_id": 1004708
+        },
+        "after": {
+          "cold_rows": 994708,
+          "cold_checksum": "2049024300179452123960",
+          "rows_le_start_max_id": 1004708
+        },
+        "checks": []
+      },
+      "threshold": "cold-row checksum unchanged, no rows lost, request checks return 0",
+      "details": "cold rows 994,708 checksum match; "
+    },
+    "gate_test_suite": {
+      "gate_name": "5. NetBox test suite green",
+      "passed": true,
+      "actual_value": {
+        "command": "test ipam.tests.test_models ipam.tests.test_filtersets --keepdb --no-input",
+        "tests_run": 238,
+        "result": "OK",
+        "seconds": 14.9
+      },
+      "threshold": "all tests pass",
+      "details": "238 tests: OK"
+    },
+    "lock_telemetry": {
+      "migration_id": "298c6b3b-bdfb-42d7-817d-98a7c5db843d",
+      "start_time": "2026-12-05T06:45:15.810605Z",
+      "end_time": "2026-12-05T06:45:25.189408Z",
+      "duration_seconds": 9.378803,
+      "max_access_exclusive_ms": 0.0,
+      "total_lock_events": 0,
+      "blocked_queries": 0,
+      "lock_timeout_events": 0,
+      "lock_events": [],
+      "max_wait_ms": 0.0,
+      "samples": 362,
+      "max_ae_statement_ms": 0.0,
+      "concurrent_query_failures": 0,
+      "p95_query_latency_ms": 3.19,
+      "p99_query_latency_ms": 14.2,
+      "load_summary": {
+        "total_queries": 2508,
+        "failed_queries": 0,
+        "timeout_errors": 0,
+        "tps": 278.0,
+        "p50_ms": 1.25,
+        "p95_ms": 3.19,
+        "p99_ms": 14.2,
+        "max_ms": 167.93,
+        "errors": {}
+      }
+    },
+    "explain_diffs": [
+      {
+        "query_sql": "SELECT id, address, dns_name FROM ipam_ipaddress WHERE UPPER(dns_name::text) = UPPER('HOST-765400.DC1.EXAMPLE.NET')",
+        "before": {
+          "query_id": "4dd13673-0bf3-40f3-887f-6ba37dd2b9c5",
+          "sql_fingerprint": "130122293993",
+          "plan_class": "SEQ_SCAN_REGRESSION",
+          "execution_time_ms": 207.568,
+          "planning_time_ms": 0.08,
+          "total_cost": 36101.88,
+          "rows_returned": 1,
+          "has_seq_scan": true,
+          "has_sort_spill": false,
+          "index_scans": [],
+          "seq_scans": [
+            "ipam_ipaddress"
+          ],
+          "plan_tree": {
+            "node_type": "Gather",
+            "relation_name": null,
+            "index_name": null,
+            "startup_cost": 1000.0,
+            "total_cost": 36101.88,
+            "actual_rows": 1,
+            "actual_time_ms": 207.553,
+            "shared_hit_blocks": 11716,
+            "shared_read_blocks": 16605,
+            "children": [
+              {
+                "node_type": "Seq Scan",
+                "relation_name": "ipam_ipaddress",
+                "index_name": null,
+                "startup_cost": 0.0,
+                "total_cost": 34599.57,
+                "actual_rows": 0,
+                "actual_time_ms": 180.939,
+                "shared_hit_blocks": 11716,
+                "shared_read_blocks": 16605,
+                "children": []
+              }
+            ]
+          },
+          "raw_plan": {
+            "Plan": {
+              "Node Type": "Gather",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 1000.0,
+              "Total Cost": 36101.88,
+              "Plan Rows": 5023,
+              "Plan Width": 35,
+              "Actual Startup Time": 202.093,
+              "Actual Total Time": 207.553,
+              "Actual Rows": 1,
+              "Actual Loops": 1,
+              "Workers Planned": 2,
+              "Workers Launched": 2,
+              "Single Copy": false,
+              "Shared Hit Blocks": 11716,
+              "Shared Read Blocks": 16605,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 29,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Plans": [
+                {
+                  "Node Type": "Seq Scan",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": true,
+                  "Async Capable": false,
+                  "Relation Name": "ipam_ipaddress",
+                  "Alias": "ipam_ipaddress",
+                  "Startup Cost": 0.0,
+                  "Total Cost": 34599.57,
+                  "Plan Rows": 2093,
+                  "Plan Width": 35,
+                  "Actual Startup Time": 167.499,
+                  "Actual Total Time": 180.939,
+                  "Actual Rows": 0,
+                  "Actual Loops": 3,
+                  "Filter": "(upper((dns_name)::text) = 'HOST-765400.DC1.EXAMPLE.NET'::text)",
+                  "Rows Removed by Filter": 334902,
+                  "Shared Hit Blocks": 11716,
+                  "Shared Read Blocks": 16605,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 29,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0,
+                  "Workers": []
+                }
+              ]
+            },
+            "Planning": {
+              "Shared Hit Blocks": 0,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.08,
+            "Triggers": [],
+            "Execution Time": 207.568
+          },
+          "sie_entities": [
+            {
+              "label": "table name",
+              "text": "ipam_ipaddress",
+              "score": 0.9150390625
+            },
+            {
+              "label": "execution time",
+              "text": "207.568 ms",
+              "score": 0.92822265625
+            }
+          ],
+          "captured_at": "2026-12-05T06:44:55.612223"
+        },
+        "after": {
+          "query_id": "0ae67ea8-26e1-4406-98c5-8d83fe6014eb",
+          "sql_fingerprint": "130122293993",
+          "plan_class": "INDEX_OPTIMAL",
+          "execution_time_ms": 0.022,
+          "planning_time_ms": 0.089,
+          "total_cost": 13077.84,
+          "rows_returned": 1,
+          "has_seq_scan": false,
+          "has_sort_spill": false,
+          "index_scans": [
+            "Bitmap Index Scan"
+          ],
+          "seq_scans": [],
+          "plan_tree": {
+            "node_type": "Bitmap Heap Scan",
+            "relation_name": "ipam_ipaddress",
+            "index_name": null,
+            "startup_cost": 131.36,
+            "total_cost": 13077.84,
+            "actual_rows": 1,
+            "actual_time_ms": 0.014,
+            "shared_hit_blocks": 4,
+            "shared_read_blocks": 0,
+            "children": [
+              {
+                "node_type": "Bitmap Index Scan",
+                "relation_name": null,
+                "index_name": "ipam_ipaddress_dns_name_upper",
+                "startup_cost": 0.0,
+                "total_cost": 130.11,
+                "actual_rows": 1,
+                "actual_time_ms": 0.01,
+                "shared_hit_blocks": 3,
+                "shared_read_blocks": 0,
+                "children": []
+              }
+            ]
+          },
+          "raw_plan": {
+            "Plan": {
+              "Node Type": "Bitmap Heap Scan",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Relation Name": "ipam_ipaddress",
+              "Alias": "ipam_ipaddress",
+              "Startup Cost": 131.36,
+              "Total Cost": 13077.84,
+              "Plan Rows": 5024,
+              "Plan Width": 35,
+              "Actual Startup Time": 0.014,
+              "Actual Total Time": 0.014,
+              "Actual Rows": 1,
+              "Actual Loops": 1,
+              "Recheck Cond": "(upper((dns_name)::text) = 'HOST-765400.DC1.EXAMPLE.NET'::text)",
+              "Rows Removed by Index Recheck": 0,
+              "Exact Heap Blocks": 1,
+              "Lossy Heap Blocks": 0,
+              "Shared Hit Blocks": 4,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Plans": [
+                {
+                  "Node Type": "Bitmap Index Scan",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Index Name": "ipam_ipaddress_dns_name_upper",
+                  "Startup Cost": 0.0,
+                  "Total Cost": 130.11,
+                  "Plan Rows": 5024,
+                  "Plan Width": 0,
+                  "Actual Startup Time": 0.01,
+                  "Actual Total Time": 0.01,
+                  "Actual Rows": 1,
+                  "Actual Loops": 1,
+                  "Index Cond": "(upper((dns_name)::text) = 'HOST-765400.DC1.EXAMPLE.NET'::text)",
+                  "Shared Hit Blocks": 3,
+                  "Shared Read Blocks": 0,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0
+                }
+              ]
+            },
+            "Planning": {
+              "Shared Hit Blocks": 0,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.089,
+            "Triggers": [],
+            "Execution Time": 0.022
+          },
+          "sie_entities": [
+            {
+              "label": "table name",
+              "text": "ipam_ipaddress",
+              "score": 0.99951171875
+            },
+            {
+              "label": "index name",
+              "text": "ipam_ipaddress_dns_name_upper",
+              "score": 0.99072265625
+            },
+            {
+              "label": "execution time",
+              "text": "0.022 ms",
+              "score": 0.9755859375
+            }
+          ],
+          "captured_at": "2026-12-05T06:45:25.332274"
+        },
+        "execution_time_delta_ms": -207.54600000000002,
+        "is_regression": false,
+        "regression_reason": null
+      }
+    ],
+    "execution_log": {
+      "ok": true,
+      "error": null,
+      "max_access_exclusive_ms": 0.0,
+      "max_write_blocking_ms": 0.0,
+      "backfill": {
+        "batches": 0,
+        "rows": 0,
+        "seconds": 0.0
+      },
+      "statements": [
+        {
+          "sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS ipam_ipaddress_dns_name_upper ON public.ipam_ipaddress USING btree (UPPER(dns_name::text))",
+          "phase": "A_EXPAND",
+          "lock_mode": "ShareUpdateExclusiveLock",
+          "duration_ms": 2788.1250999998883,
+          "retries": 0,
+          "ok": true,
+          "error": null
+        }
+      ]
+    },
+    "test_summary": "Found 238 test(s).\nSystem check identified no issues (0 silenced).\n\nUsing existing test database for alias 'default'...\n\n.Server/proxy at localhost:6379 does not support HELLO (RESP3). Falling back to RESP2. To silence this warning, set protocol=2 explicitly or upgrade your server/proxy. Module commands (JSON, Search, TimeSeries, Bloom, vector sets) do not adapt their response parsers after automatic fallback; set protocol=2 explicitly before using them.\n.............................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 238 tests in 8.656s\n\nOK\nPreserving test database for alias 'default'...\n\n",
+    "duration_seconds": 26.951668300000165,
+    "created_at": "2026-12-05T06:45:42.091520"
+  },
+  "git": {
+    "branch": null,
+    "commit": null,
+    "pr_summary": "reports\\pr_a5543f9a.md"
+  }
+}

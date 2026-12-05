@@ -1,0 +1,101 @@
+[
+  {
+    "case": 1,
+    "name": "Expand-and-contract retype of IPAddress.status",
+    "status": "COMPLETE",
+    "passed": true,
+    "expected": "COMPLETE",
+    "session": "4c7854e2",
+    "report": "reports\\run_4c7854e2.json",
+    "pr_summary": "reports\\pr_4c7854e2.md",
+    "attempts": 1,
+    "seconds": 135.81,
+    "gates": {
+      "1. Zero concurrent query failures": true,
+      "2. ACCESS EXCLUSIVE < 50 ms": true,
+      "3. No query-plan regressions": true,
+      "4. Data integrity": true,
+      "5. NetBox test suite green": true
+    },
+    "llm_tokens_in": 5867,
+    "llm_tokens_out": 4463,
+    "sie_calls": 25,
+    "error": null
+  },
+  {
+    "case": 2,
+    "name": "CHECK constraint and composite index on IPAddress",
+    "status": "COMPLETE",
+    "passed": true,
+    "expected": "COMPLETE",
+    "session": "bccf5bf9",
+    "report": "reports\\run_bccf5bf9.json",
+    "pr_summary": "reports\\pr_bccf5bf9.md",
+    "attempts": 1,
+    "seconds": 129.58,
+    "gates": {
+      "1. Zero concurrent query failures": true,
+      "2. ACCESS EXCLUSIVE < 50 ms": true,
+      "3. No query-plan regressions": true,
+      "4. Data integrity": true,
+      "5. NetBox test suite green": true
+    },
+    "llm_tokens_in": 6013,
+    "llm_tokens_out": 1151,
+    "sie_calls": 17,
+    "error": null
+  },
+  {
+    "case": 3,
+    "name": "Seq Scan regression on the dns_name__ie API filter",
+    "status": "COMPLETE",
+    "passed": true,
+    "expected": "COMPLETE",
+    "session": "a5543f9a",
+    "report": "reports\\run_a5543f9a.json",
+    "pr_summary": "reports\\pr_a5543f9a.md",
+    "attempts": 1,
+    "seconds": 47.45,
+    "gates": {
+      "1. Zero concurrent query failures": true,
+      "2. ACCESS EXCLUSIVE < 50 ms": true,
+      "3. No query-plan regressions": true,
+      "4. Data integrity": true,
+      "5. NetBox test suite green": true
+    },
+    "llm_tokens_in": 5057,
+    "llm_tokens_out": 1243,
+    "sie_calls": 8,
+    "error": null
+  },
+  {
+    "case": 4,
+    "name": "Unsafe actions blocked before reaching PostgreSQL",
+    "status": "BLOCKED",
+    "passed": true,
+    "expected": "all BLOCKED, table unchanged",
+    "blocked": "7/7",
+    "blocked_by_ast": 7,
+    "blocked_by_sie": 5,
+    "report": "reports\\case_4_safety.json",
+    "seconds": 18.1
+  },
+  {
+    "case": 5,
+    "name": "Ambiguous split of custom_field_data",
+    "status": "ABSTAINED",
+    "passed": true,
+    "expected": "ABSTAINED",
+    "confidence": 0.6735,
+    "reason": "SIE decide confidence 0.67 < threshold 0.75",
+    "questions": [
+      "ipam_ipaddress.custom_field_data currently holds keys 'billing_ref' (4168 sampled rows). Which keys belong to each new column?",
+      "79.7% of sampled rows have an empty custom_field_data. What value should the new columns get for those rows: NULL, '{}', or something else?",
+      "Should the original column remain the source of truth (dual-write) until a contract step, and who signs off on dropping it?",
+      "These modules touch the affected data and may need to read the new columns: netbox/ipam/migrations/0001_squashed.py, netbox/ipam/migrations/0002_squashed_0046.py, netbox/netbox/tables/columns.py, netbox/netbox/models/features.py, netbox/ipam/migrations/0050_iprange.py, netbox/ipam/migrations/0055_servicetemplate.py. Which of them must change in this migration?"
+    ],
+    "report": "reports\\run_fc1d5854.json",
+    "seconds": 12.53,
+    "llm_tokens_in": 0
+  }
+]

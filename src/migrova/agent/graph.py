@@ -366,7 +366,7 @@ class MigrovaAgent:
                     "input_tokens": state.llm_input_tokens, "output_tokens": state.llm_output_tokens,
                     "prompt_chars_last": self.planner.last_prompt_chars},
             "sie": {"calls": usage.total_calls, "errors": usage.errors, "by_capability": usage.calls_by_capability,
-                    "avg_latency_ms": round(usage.avg_latency_ms, 1)},
+                    "avg_latency_ms": round(usage.avg_latency_ms, 1), "credits": round(usage.total_credits, 3)},
             "retrieval": retrieval,
             "impact": state.impact_analysis.model_dump(mode="json", exclude={"impact_sites"})
             if state.impact_analysis else None,

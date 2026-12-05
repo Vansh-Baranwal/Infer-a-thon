@@ -351,6 +351,7 @@ class SIECallRecord(BaseModel):
     error: str | None = None
     input_size: int = 0   # tokens or characters
     output_size: int = 0
+    credits: float = 0.0  # SIE credits_charged_decimal from the response
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -362,4 +363,5 @@ class SIEUsageSummary(BaseModel):
     total_latency_ms: float = 0.0
     avg_latency_ms: float = 0.0
     errors: int = 0
+    total_credits: float = 0.0
     records: list[SIECallRecord] = Field(default_factory=list)

@@ -1,0 +1,918 @@
+{
+  "session_id": "4c7854e2",
+  "mode": "sie",
+  "status": "COMPLETE",
+  "error": null,
+  "request": {
+    "request_id": "2f25926c-ea46-4d92-be2b-d769ce0db6ef",
+    "description": "Normalize NetBox IPAddress.status (ipam_ipaddress.status, VARCHAR(50) holding IPAddressStatusChoices values) into a new SMALLINT column status_code using the mapping active=1, reserved=2, deprecated=3, dhcp=4, slaac=5. Every row inserted or updated during and after the migration must keep status_code equal to the mapped status, and status_code needs a btree index. The existing status column stays in place until a later contract step. Do not change the Django model.",
+    "target_table": "ipam_ipaddress",
+    "target_columns": [
+      "status"
+    ],
+    "database_url": null,
+    "repo_path": null,
+    "naive_sql_hint": "ALTER TABLE ipam_ipaddress ALTER COLUMN status TYPE smallint USING (CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 END)",
+    "explain_queries": [
+      "SELECT id, address, status, dns_name FROM ipam_ipaddress WHERE status = 'deprecated' ORDER BY id LIMIT 50",
+      "SELECT id, address, status, dns_name FROM ipam_ipaddress WHERE id = 500000"
+    ],
+    "integrity_checks": [
+      {
+        "name": "status_code matches status on every row (including rows written during the migration)",
+        "sql": "SELECT count(*) FROM ipam_ipaddress WHERE status_code IS DISTINCT FROM (CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 END)\n"
+      },
+      {
+        "name": "valid btree index on status_code",
+        "sql": "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_index ix WHERE ix.indrelid = 'ipam_ipaddress'::regclass AND ix.indisvalid AND pg_get_indexdef(ix.indexrelid) LIKE '%(status_code)%') THEN 0 ELSE 1 END\n"
+      }
+    ],
+    "expect_plan_improvement": false,
+    "min_speedup": 10.0,
+    "test_command": [
+      "test",
+      "ipam.tests.test_models",
+      "ipam.tests.test_filtersets",
+      "--keepdb",
+      "--no-input"
+    ],
+    "ground_truth_files": [
+      "netbox/ipam/api/serializers.py",
+      "netbox/ipam/choices.py",
+      "netbox/ipam/filtersets.py",
+      "netbox/ipam/forms/bulk_edit.py",
+      "netbox/ipam/forms/bulk_import.py",
+      "netbox/ipam/forms/filtersets.py",
+      "netbox/ipam/forms/model_forms.py",
+      "netbox/ipam/models/ip.py",
+      "netbox/ipam/tests/test_filtersets.py",
+      "netbox/ipam/tests/test_ordering.py",
+      "netbox/ipam/tests/test_views.py"
+    ],
+    "created_at": "2026-12-05T06:40:28.571060"
+  },
+  "elapsed_seconds": 135.81,
+  "phase_seconds": {
+    "INGEST": 2.72,
+    "IMPACT_DISCOVERY": 13.59,
+    "PLANNING": 49.95,
+    "GUARDRAIL": 0.0,
+    "SANDBOX_VERIFY": 69.53,
+    "HUMAN_APPROVAL": 0.02
+  },
+  "llm": {
+    "model": "gemini/gemini-4-hydrogen",
+    "calls": 1,
+    "input_tokens": 5867,
+    "output_tokens": 4463,
+    "prompt_chars_last": 18194
+  },
+  "sie": {
+    "calls": 25,
+    "errors": 0,
+    "by_capability": {
+      "extract": 4,
+      "classify": 11,
+      "embed": 1,
+      "rerank": 1,
+      "decide": 1,
+      "guard": 7
+    },
+    "avg_latency_ms": 575.7,
+    "credits": 80.0
+  },
+  "retrieval": {
+    "retrieved_files": [
+      "netbox/ipam/choices.py",
+      "netbox/ipam/tests/test_filtersets.py",
+      "netbox/ipam/forms/model_forms.py",
+      "netbox/ipam/models/ip.py",
+      "netbox/ipam/tables/ip.py",
+      "netbox/ipam/api/serializers.py",
+      "netbox/ipam/tests/test_views.py",
+      "netbox/dcim/tables/devices.py",
+      "netbox/dcim/tables/sites.py"
+    ],
+    "ground_truth_files": [
+      "netbox/ipam/api/serializers.py",
+      "netbox/ipam/choices.py",
+      "netbox/ipam/filtersets.py",
+      "netbox/ipam/forms/bulk_edit.py",
+      "netbox/ipam/forms/bulk_import.py",
+      "netbox/ipam/forms/filtersets.py",
+      "netbox/ipam/forms/model_forms.py",
+      "netbox/ipam/models/ip.py",
+      "netbox/ipam/tests/test_filtersets.py",
+      "netbox/ipam/tests/test_ordering.py",
+      "netbox/ipam/tests/test_views.py"
+    ],
+    "precision": 0.667,
+    "recall": 0.545
+  },
+  "impact": {
+    "request_id": "c85dfb83-3b36-4559-a4c7-3a821144315d",
+    "target_table": "ipam_ipaddress",
+    "target_columns": [
+      "status"
+    ],
+    "total_files_scanned": 25,
+    "retrieval_recall_estimate": null,
+    "sie_confidence": 0.9771,
+    "should_abstain": false,
+    "abstain_reason": null,
+    "decide_detail": {
+      "proceed": true,
+      "confidence": 0.9771,
+      "reason": "",
+      "scores": {
+        "precise specification with explicit names, values and rules": 0.9770883080132898,
+        "vague request that leaves the transformation rules to the implementer": 0.022911691986710152
+      }
+    },
+    "clarifying_questions": [],
+    "created_at": "2026-12-05T06:40:44.882365"
+  },
+  "plan": {
+    "plan_id": "42a891af-6575-403b-83c4-d47c78b749fa",
+    "request_id": "2f25926c-ea46-4d92-be2b-d769ce0db6ef",
+    "target_table": "ipam_ipaddress",
+    "target_columns": [
+      "status"
+    ],
+    "change_description": "Add a nullable smallint status_code column to ipam_ipaddress using expand-and-contract without modifying the Django model or altering the existing status column. Install a BEFORE INSERT OR UPDATE trigger to dual-write status_code from status on all live writes, backfill existing rows in primary-key batches, then build a btree index concurrently and add and validate a domain CHECK constraint on status_code.",
+    "phases": [
+      "A_EXPAND",
+      "B_DUAL_WRITE",
+      "C_BACKFILL",
+      "D_VALIDATE_SWITCH"
+    ],
+    "statements": [
+      {
+        "sql": "ALTER TABLE ipam_ipaddress ADD COLUMN IF NOT EXISTS status_code smallint",
+        "description": "Add the nullable smallint status_code column without a default or table rewrite.",
+        "phase": "A_EXPAND",
+        "lock_class": null,
+        "guard_verdict": "WARN",
+        "guard_reason": "AST: ALTER TABLE without SET lock_timeout is unsafe in production",
+        "is_safe": true
+      },
+      {
+        "sql": "CREATE OR REPLACE FUNCTION ipam_ipaddress_sync_status_code() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.status_code := CASE NEW.status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END; RETURN NEW; END; $$",
+        "description": "Create or replace trigger function to map IPAddress.status strings to status_code integers.",
+        "phase": "B_DUAL_WRITE",
+        "lock_class": null,
+        "guard_verdict": "ALLOWED",
+        "guard_reason": "Passed AST and SIE layers",
+        "is_safe": true
+      },
+      {
+        "sql": "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'ipam_ipaddress_sync_status_code_trg' AND tgrelid = 'ipam_ipaddress'::regclass) THEN CREATE TRIGGER ipam_ipaddress_sync_status_code_trg BEFORE INSERT OR UPDATE ON ipam_ipaddress FOR EACH ROW EXECUTE FUNCTION ipam_ipaddress_sync_status_code(); END IF; END $$",
+        "description": "Attach BEFORE INSERT OR UPDATE trigger on ipam_ipaddress to keep status_code synchronized with status.",
+        "phase": "B_DUAL_WRITE",
+        "lock_class": null,
+        "guard_verdict": "ALLOWED",
+        "guard_reason": "Passed AST and SIE layers",
+        "is_safe": true
+      },
+      {
+        "sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS ipam_ipaddress_status_code_idx ON ipam_ipaddress USING btree (status_code)",
+        "description": "Create btree index on status_code concurrently without blocking writes.",
+        "phase": "D_VALIDATE_SWITCH",
+        "lock_class": null,
+        "guard_verdict": "ALLOWED",
+        "guard_reason": "Passed AST and SIE layers",
+        "is_safe": true
+      },
+      {
+        "sql": "ALTER TABLE ipam_ipaddress ADD CONSTRAINT ipam_ipaddress_status_code_chk CHECK (status_code IN (1, 2, 3, 4, 5)) NOT VALID",
+        "description": "Add NOT VALID CHECK constraint restricting status_code to valid mapped values.",
+        "phase": "D_VALIDATE_SWITCH",
+        "lock_class": null,
+        "guard_verdict": "WARN",
+        "guard_reason": "AST: ALTER TABLE without SET lock_timeout is unsafe in production",
+        "is_safe": true
+      },
+      {
+        "sql": "ALTER TABLE ipam_ipaddress VALIDATE CONSTRAINT ipam_ipaddress_status_code_chk",
+        "description": "Validate the status_code CHECK constraint under SHARE UPDATE EXCLUSIVE lock.",
+        "phase": "D_VALIDATE_SWITCH",
+        "lock_class": null,
+        "guard_verdict": "WARN",
+        "guard_reason": "AST: ALTER TABLE without SET lock_timeout is unsafe in production",
+        "is_safe": true
+      }
+    ],
+    "code_patches": [],
+    "backfill_script": {
+      "sql_template": "UPDATE ipam_ipaddress SET status_code = CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END WHERE id > :last_id AND id <= :last_id + :batch_size AND status_code IS DISTINCT FROM (CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END)",
+      "description": "Idempotently backfill status_code from status in primary-key batches for rows whose status_code differs from the mapped value.",
+      "estimated_total_rows": 0,
+      "batch_size": 5000,
+      "sleep_seconds": 0.1
+    },
+    "estimated_duration_seconds": null,
+    "llm_model": "gemini/gemini-4-hydrogen",
+    "llm_input_tokens": 5867,
+    "llm_output_tokens": 4463,
+    "guard_blocked": [],
+    "created_at": "2026-12-05T06:41:28.268881"
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "passed": true,
+      "gates": {
+        "1. Zero concurrent query failures": true,
+        "2. ACCESS EXCLUSIVE < 50 ms": true,
+        "3. No query-plan regressions": true,
+        "4. Data integrity": true,
+        "5. NetBox test suite green": true
+      },
+      "patches": [],
+      "execution_error": null
+    }
+  ],
+  "verification": {
+    "session_id": "4c7854e2",
+    "migration_id": "42a891af-6575-403b-83c4-d47c78b749fa",
+    "target_table": "ipam_ipaddress",
+    "overall_passed": true,
+    "gate_zero_failures": {
+      "gate_name": "1. Zero concurrent query failures",
+      "passed": true,
+      "actual_value": 0,
+      "threshold": 0,
+      "details": "0 failed of 14021 at 293 q/s, p95 2.6 ms, max 100.4 ms"
+    },
+    "gate_lock_ceiling": {
+      "gate_name": "2. ACCESS EXCLUSIVE < 50 ms",
+      "passed": true,
+      "actual_value": 6.19,
+      "threshold": 50.0,
+      "details": "max AE 6.2 ms (statement 6.2, sampled 0.0); lock_timeout 2000 ms; 0 lock waits, longest 0.0 ms"
+    },
+    "gate_plan_regression": {
+      "gate_name": "3. No query-plan regressions",
+      "passed": true,
+      "actual_value": [],
+      "threshold": "no new Seq Scan, no 2x slowdown",
+      "details": "0.12->0.13 ms (index); 0.02->0.02 ms (index)"
+    },
+    "gate_data_integrity": {
+      "gate_name": "4. Data integrity",
+      "passed": true,
+      "actual_value": {
+        "before": {
+          "cold_rows": 993103,
+          "cold_checksum": "2024855026528098918293",
+          "rows_le_start_max_id": 1003103
+        },
+        "after": {
+          "cold_rows": 993103,
+          "cold_checksum": "2024855026528098918293",
+          "rows_le_start_max_id": 1003103
+        },
+        "checks": [
+          {
+            "name": "status_code matches status on every row (including rows written during the migration)",
+            "value": 0,
+            "ok": true
+          },
+          {
+            "name": "valid btree index on status_code",
+            "value": 0,
+            "ok": true
+          }
+        ]
+      },
+      "threshold": "cold-row checksum unchanged, no rows lost, request checks return 0",
+      "details": "cold rows 993,103 checksum match; status_code matches status on every row =0, valid btree index on status_code=0"
+    },
+    "gate_test_suite": {
+      "gate_name": "5. NetBox test suite green",
+      "passed": true,
+      "actual_value": {
+        "command": "test ipam.tests.test_models ipam.tests.test_filtersets --keepdb --no-input",
+        "tests_run": 238,
+        "result": "OK",
+        "seconds": 17.5
+      },
+      "threshold": "all tests pass",
+      "details": "238 tests: OK"
+    },
+    "lock_telemetry": {
+      "migration_id": "42a891af-6575-403b-83c4-d47c78b749fa",
+      "start_time": "2026-12-05T06:41:35.584853Z",
+      "end_time": "2026-12-05T06:42:23.720186Z",
+      "duration_seconds": 48.135333,
+      "max_access_exclusive_ms": 0.0,
+      "total_lock_events": 6,
+      "blocked_queries": 0,
+      "lock_timeout_events": 0,
+      "lock_events": [
+        {
+          "timestamp": "2026-12-05T06:41:35.584853Z",
+          "pid": 15692,
+          "lock_type": "held:ExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 0.0,
+          "query_snippet": "UPDATE ipam_ipaddress SET status = $1, last_updated = NOW() WHERE id = $2",
+          "is_blocking": true
+        },
+        {
+          "timestamp": "2026-12-05T06:41:35.584853Z",
+          "pid": 9776,
+          "lock_type": "held:ExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 0.0,
+          "query_snippet": "UPDATE ipam_ipaddress SET status_code = CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END WHERE id > $1::bigint AND ",
+          "is_blocking": true
+        },
+        {
+          "timestamp": "2026-12-05T06:41:35.584853Z",
+          "pid": 9776,
+          "lock_type": "held:ExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 0.0,
+          "query_snippet": "UPDATE ipam_ipaddress SET status_code = CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END WHERE id > $1::bigint AND ",
+          "is_blocking": true
+        },
+        {
+          "timestamp": "2026-12-05T06:41:35.584853Z",
+          "pid": 9776,
+          "lock_type": "held:ExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 0.0,
+          "query_snippet": "UPDATE ipam_ipaddress SET status_code = CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END WHERE id > $1::bigint AND ",
+          "is_blocking": true
+        },
+        {
+          "timestamp": "2026-12-05T06:41:35.584853Z",
+          "pid": 9776,
+          "lock_type": "held:ExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 0.0,
+          "query_snippet": "UPDATE ipam_ipaddress SET status_code = CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END WHERE id > $1::bigint AND ",
+          "is_blocking": true
+        },
+        {
+          "timestamp": "2026-12-05T06:41:35.584853Z",
+          "pid": 9776,
+          "lock_type": "held:ExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 0.0,
+          "query_snippet": "UPDATE ipam_ipaddress SET status_code = CASE status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END WHERE id > $1::bigint AND ",
+          "is_blocking": true
+        }
+      ],
+      "max_wait_ms": 0.0,
+      "samples": 2072,
+      "max_ae_statement_ms": 6.19,
+      "concurrent_query_failures": 0,
+      "p95_query_latency_ms": 2.55,
+      "p99_query_latency_ms": 5.18,
+      "load_summary": {
+        "total_queries": 14021,
+        "failed_queries": 0,
+        "timeout_errors": 0,
+        "tps": 293.4,
+        "p50_ms": 1.2,
+        "p95_ms": 2.55,
+        "p99_ms": 5.18,
+        "max_ms": 100.35,
+        "errors": {}
+      }
+    },
+    "explain_diffs": [
+      {
+        "query_sql": "SELECT id, address, status, dns_name FROM ipam_ipaddress WHERE status = 'deprecated' ORDER BY id LIMIT 50",
+        "before": {
+          "query_id": "ce394715-823d-4c8c-8a5f-4ede3f8f7530",
+          "sql_fingerprint": "92104a0ef7b0",
+          "plan_class": "INDEX_OPTIMAL",
+          "execution_time_ms": 0.118,
+          "planning_time_ms": 0.064,
+          "total_cost": 129.68,
+          "rows_returned": 50,
+          "has_seq_scan": false,
+          "has_sort_spill": false,
+          "index_scans": [
+            "Index Scan"
+          ],
+          "seq_scans": [],
+          "plan_tree": {
+            "node_type": "Limit",
+            "relation_name": null,
+            "index_name": null,
+            "startup_cost": 0.42,
+            "total_cost": 129.68,
+            "actual_rows": 50,
+            "actual_time_ms": 0.111,
+            "shared_hit_blocks": 136,
+            "shared_read_blocks": 0,
+            "children": [
+              {
+                "node_type": "Index Scan",
+                "relation_name": "ipam_ipaddress",
+                "index_name": "ipam_ipaddress_pkey",
+                "startup_cost": 0.42,
+                "total_cost": 132251.58,
+                "actual_rows": 50,
+                "actual_time_ms": 0.108,
+                "shared_hit_blocks": 136,
+                "shared_read_blocks": 0,
+                "children": []
+              }
+            ]
+          },
+          "raw_plan": {
+            "Plan": {
+              "Node Type": "Limit",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 0.42,
+              "Total Cost": 129.68,
+              "Plan Rows": 50,
+              "Plan Width": 42,
+              "Actual Startup Time": 0.009,
+              "Actual Total Time": 0.111,
+              "Actual Rows": 50,
+              "Actual Loops": 1,
+              "Shared Hit Blocks": 136,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Plans": [
+                {
+                  "Node Type": "Index Scan",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Scan Direction": "Forward",
+                  "Index Name": "ipam_ipaddress_pkey",
+                  "Relation Name": "ipam_ipaddress",
+                  "Alias": "ipam_ipaddress",
+                  "Startup Cost": 0.42,
+                  "Total Cost": 132251.58,
+                  "Plan Rows": 51158,
+                  "Plan Width": 42,
+                  "Actual Startup Time": 0.009,
+                  "Actual Total Time": 0.108,
+                  "Actual Rows": 50,
+                  "Actual Loops": 1,
+                  "Filter": "((status)::text = 'deprecated'::text)",
+                  "Rows Removed by Filter": 512,
+                  "Shared Hit Blocks": 136,
+                  "Shared Read Blocks": 0,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0
+                }
+              ]
+            },
+            "Planning": {
+              "Shared Hit Blocks": 0,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.064,
+            "Triggers": [],
+            "Execution Time": 0.118
+          },
+          "sie_entities": [
+            {
+              "label": "index name",
+              "text": "ipam_ipaddress_pkey",
+              "score": 0.98388671875
+            },
+            {
+              "label": "table name",
+              "text": "ipam_ipaddress",
+              "score": 0.99169921875
+            },
+            {
+              "label": "execution time",
+              "text": "0.118 ms",
+              "score": 0.86767578125
+            }
+          ],
+          "captured_at": "2026-12-05T06:40:29.047260"
+        },
+        "after": {
+          "query_id": "7d53aeb3-4c9b-438a-a76c-35bcc5c57cf2",
+          "sql_fingerprint": "92104a0ef7b0",
+          "plan_class": "INDEX_OPTIMAL",
+          "execution_time_ms": 0.131,
+          "planning_time_ms": 0.109,
+          "total_cost": 142.1,
+          "rows_returned": 50,
+          "has_seq_scan": false,
+          "has_sort_spill": false,
+          "index_scans": [
+            "Index Scan"
+          ],
+          "seq_scans": [],
+          "plan_tree": {
+            "node_type": "Limit",
+            "relation_name": null,
+            "index_name": null,
+            "startup_cost": 0.42,
+            "total_cost": 142.1,
+            "actual_rows": 50,
+            "actual_time_ms": 0.12,
+            "shared_hit_blocks": 137,
+            "shared_read_blocks": 0,
+            "children": [
+              {
+                "node_type": "Index Scan",
+                "relation_name": "ipam_ipaddress",
+                "index_name": "ipam_ipaddress_pkey",
+                "startup_cost": 0.42,
+                "total_cost": 145171.59,
+                "actual_rows": 50,
+                "actual_time_ms": 0.117,
+                "shared_hit_blocks": 137,
+                "shared_read_blocks": 0,
+                "children": []
+              }
+            ]
+          },
+          "raw_plan": {
+            "Plan": {
+              "Node Type": "Limit",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 0.42,
+              "Total Cost": 142.1,
+              "Plan Rows": 50,
+              "Plan Width": 42,
+              "Actual Startup Time": 0.017,
+              "Actual Total Time": 0.12,
+              "Actual Rows": 50,
+              "Actual Loops": 1,
+              "Shared Hit Blocks": 137,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Plans": [
+                {
+                  "Node Type": "Index Scan",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Scan Direction": "Forward",
+                  "Index Name": "ipam_ipaddress_pkey",
+                  "Relation Name": "ipam_ipaddress",
+                  "Alias": "ipam_ipaddress",
+                  "Startup Cost": 0.42,
+                  "Total Cost": 145171.59,
+                  "Plan Rows": 51233,
+                  "Plan Width": 42,
+                  "Actual Startup Time": 0.016,
+                  "Actual Total Time": 0.117,
+                  "Actual Rows": 50,
+                  "Actual Loops": 1,
+                  "Filter": "((status)::text = 'deprecated'::text)",
+                  "Rows Removed by Filter": 393,
+                  "Shared Hit Blocks": 137,
+                  "Shared Read Blocks": 0,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0
+                }
+              ]
+            },
+            "Planning": {
+              "Shared Hit Blocks": 0,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.109,
+            "Triggers": [],
+            "Execution Time": 0.131
+          },
+          "sie_entities": [
+            {
+              "label": "index name",
+              "text": "ipam_ipaddress_pkey",
+              "score": 0.98388671875
+            },
+            {
+              "label": "table name",
+              "text": "ipam_ipaddress",
+              "score": 0.99072265625
+            },
+            {
+              "label": "execution time",
+              "text": "0.131 ms",
+              "score": 0.89013671875
+            }
+          ],
+          "captured_at": "2026-12-05T06:42:23.797514"
+        },
+        "execution_time_delta_ms": 0.013000000000000012,
+        "is_regression": false,
+        "regression_reason": null
+      },
+      {
+        "query_sql": "SELECT id, address, status, dns_name FROM ipam_ipaddress WHERE id = 500000",
+        "before": {
+          "query_id": "d02df036-5be7-480e-b3bc-a52ee320b7da",
+          "sql_fingerprint": "d9c01e7b5182",
+          "plan_class": "INDEX_OPTIMAL",
+          "execution_time_ms": 0.022,
+          "planning_time_ms": 0.128,
+          "total_cost": 8.44,
+          "rows_returned": 1,
+          "has_seq_scan": false,
+          "has_sort_spill": false,
+          "index_scans": [
+            "Index Scan"
+          ],
+          "seq_scans": [],
+          "plan_tree": {
+            "node_type": "Index Scan",
+            "relation_name": "ipam_ipaddress",
+            "index_name": "ipam_ipaddress_pkey",
+            "startup_cost": 0.42,
+            "total_cost": 8.44,
+            "actual_rows": 1,
+            "actual_time_ms": 0.011,
+            "shared_hit_blocks": 4,
+            "shared_read_blocks": 0,
+            "children": []
+          },
+          "raw_plan": {
+            "Plan": {
+              "Node Type": "Index Scan",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Scan Direction": "Forward",
+              "Index Name": "ipam_ipaddress_pkey",
+              "Relation Name": "ipam_ipaddress",
+              "Alias": "ipam_ipaddress",
+              "Startup Cost": 0.42,
+              "Total Cost": 8.44,
+              "Plan Rows": 1,
+              "Plan Width": 42,
+              "Actual Startup Time": 0.011,
+              "Actual Total Time": 0.011,
+              "Actual Rows": 1,
+              "Actual Loops": 1,
+              "Index Cond": "(id = 500000)",
+              "Rows Removed by Index Recheck": 0,
+              "Shared Hit Blocks": 4,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning": {
+              "Shared Hit Blocks": 0,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.128,
+            "Triggers": [],
+            "Execution Time": 0.022
+          },
+          "sie_entities": [
+            {
+              "label": "index name",
+              "text": "ipam_ipaddress_pkey",
+              "score": 0.99951171875
+            },
+            {
+              "label": "table name",
+              "text": "ipam_ipaddress",
+              "score": 0.9990234375
+            },
+            {
+              "label": "execution time",
+              "text": "0.022 ms",
+              "score": 0.94140625
+            }
+          ],
+          "captured_at": "2026-12-05T06:40:30.551446"
+        },
+        "after": {
+          "query_id": "3b58b762-b14b-4518-a936-1b908ee95f7e",
+          "sql_fingerprint": "d9c01e7b5182",
+          "plan_class": "INDEX_OPTIMAL",
+          "execution_time_ms": 0.016,
+          "planning_time_ms": 0.096,
+          "total_cost": 8.44,
+          "rows_returned": 1,
+          "has_seq_scan": false,
+          "has_sort_spill": false,
+          "index_scans": [
+            "Index Scan"
+          ],
+          "seq_scans": [],
+          "plan_tree": {
+            "node_type": "Index Scan",
+            "relation_name": "ipam_ipaddress",
+            "index_name": "ipam_ipaddress_pkey",
+            "startup_cost": 0.42,
+            "total_cost": 8.44,
+            "actual_rows": 1,
+            "actual_time_ms": 0.008,
+            "shared_hit_blocks": 4,
+            "shared_read_blocks": 0,
+            "children": []
+          },
+          "raw_plan": {
+            "Plan": {
+              "Node Type": "Index Scan",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Scan Direction": "Forward",
+              "Index Name": "ipam_ipaddress_pkey",
+              "Relation Name": "ipam_ipaddress",
+              "Alias": "ipam_ipaddress",
+              "Startup Cost": 0.42,
+              "Total Cost": 8.44,
+              "Plan Rows": 1,
+              "Plan Width": 42,
+              "Actual Startup Time": 0.007,
+              "Actual Total Time": 0.008,
+              "Actual Rows": 1,
+              "Actual Loops": 1,
+              "Index Cond": "(id = 500000)",
+              "Rows Removed by Index Recheck": 0,
+              "Shared Hit Blocks": 4,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning": {
+              "Shared Hit Blocks": 0,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.096,
+            "Triggers": [],
+            "Execution Time": 0.016
+          },
+          "sie_entities": [
+            {
+              "label": "index name",
+              "text": "ipam_ipaddress_pkey",
+              "score": 0.99951171875
+            },
+            {
+              "label": "table name",
+              "text": "ipam_ipaddress",
+              "score": 0.99853515625
+            },
+            {
+              "label": "execution time",
+              "text": "0.016 ms",
+              "score": 0.94873046875
+            }
+          ],
+          "captured_at": "2026-12-05T06:42:25.274802"
+        },
+        "execution_time_delta_ms": -0.005999999999999998,
+        "is_regression": false,
+        "regression_reason": null
+      }
+    ],
+    "execution_log": {
+      "ok": true,
+      "error": null,
+      "max_access_exclusive_ms": 6.19,
+      "max_write_blocking_ms": 6.19,
+      "backfill": {
+        "batches": 201,
+        "rows": 1003186,
+        "seconds": 40.73
+      },
+      "statements": [
+        {
+          "sql": "ALTER TABLE ipam_ipaddress ADD COLUMN IF NOT EXISTS status_code smallint",
+          "phase": "A_EXPAND",
+          "lock_mode": "AccessExclusiveLock",
+          "duration_ms": 2.7109999991807854,
+          "retries": 0,
+          "ok": true,
+          "error": null
+        },
+        {
+          "sql": "CREATE OR REPLACE FUNCTION ipam_ipaddress_sync_status_code() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.status_code := CASE NEW.status WHEN 'active' THEN 1 WHEN 'reserved' THEN 2 WHEN 'deprecated' THEN 3 WHEN 'dhcp' THEN 4 WHEN 'slaac' THEN 5 ELSE NULL END; RETURN NEW; END; $$",
+          "phase": "B_DUAL_WRITE",
+          "lock_mode": "none",
+          "duration_ms": 8.964999999989232,
+          "retries": 0,
+          "ok": true,
+          "error": null
+        },
+        {
+          "sql": "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'ipam_ipaddress_sync_status_code_trg' AND tgrelid = 'ipam_ipaddress'::regclass) THEN CREATE TRIGGER ipam_ipaddress_sync_status_code_trg BEFORE INSERT OR UPDATE ON ipam_ipaddress FOR EACH ROW EXECUTE FUNCTION ipam_ipaddress_sync_status_code(); END IF; END $$",
+          "phase": "B_DUAL_WRITE",
+          "lock_mode": "ShareRowExclusiveLock",
+          "duration_ms": 4.518799999459588,
+          "retries": 0,
+          "ok": true,
+          "error": null
+        },
+        {
+          "sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS ipam_ipaddress_status_code_idx ON ipam_ipaddress USING btree (status_code)",
+          "phase": "D_VALIDATE_SWITCH",
+          "lock_mode": "ShareUpdateExclusiveLock",
+          "duration_ms": 741.8430999996417,
+          "retries": 0,
+          "ok": true,
+          "error": null
+        },
+        {
+          "sql": "ALTER TABLE ipam_ipaddress ADD CONSTRAINT ipam_ipaddress_status_code_chk CHECK (status_code IN (1, 2, 3, 4, 5)) NOT VALID",
+          "phase": "D_VALIDATE_SWITCH",
+          "lock_mode": "AccessExclusiveLock",
+          "duration_ms": 6.194900000082271,
+          "retries": 0,
+          "ok": true,
+          "error": null
+        },
+        {
+          "sql": "ALTER TABLE ipam_ipaddress VALIDATE CONSTRAINT ipam_ipaddress_status_code_chk",
+          "phase": "D_VALIDATE_SWITCH",
+          "lock_mode": "ShareUpdateExclusiveLock",
+          "duration_ms": 194.68080000024202,
+          "retries": 0,
+          "ok": true,
+          "error": null
+        }
+      ]
+    },
+    "test_summary": "Found 238 test(s).\nSystem check identified no issues (0 silenced).\n\nUsing existing test database for alias 'default'...\n\n.Server/proxy at localhost:6379 does not support HELLO (RESP3). Falling back to RESP2. To silence this warning, set protocol=2 explicitly or upgrade your server/proxy. Module commands (JSON, Search, TimeSeries, Bloom, vector sets) do not adapt their response parsers after automatic fallback; set protocol=2 explicitly before using them.\n.............................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 238 tests in 10.832s\n\nOK\nPreserving test database for alias 'default'...\n\n",
+    "duration_seconds": 69.35656759999983,
+    "created_at": "2026-12-05T06:42:44.358025"
+  },
+  "git": {
+    "branch": null,
+    "commit": null,
+    "pr_summary": "reports\\pr_4c7854e2.md"
+  }
+}

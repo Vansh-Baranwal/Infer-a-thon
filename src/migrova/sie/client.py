@@ -145,11 +145,12 @@ class SIEClient:
             latency_ms=latency_ms,
             success=success,
             error=error,
-            output_size=int(credits * 1000),
+            credits=credits,
         ))
         u = self._usage
         u.total_calls += 1
         u.total_latency_ms += latency_ms
+        u.total_credits += credits
         u.calls_by_capability[capability] = u.calls_by_capability.get(capability, 0) + 1
         if not success:
             u.errors += 1

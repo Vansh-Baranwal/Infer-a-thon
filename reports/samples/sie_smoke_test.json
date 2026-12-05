@@ -1,0 +1,38 @@
+[
+  {
+    "capability": "embed",
+    "ok": true,
+    "latency_ms": 1296,
+    "detail": "2 items, dense dim=1024, sparse nnz=13"
+  },
+  {
+    "capability": "rerank",
+    "ok": true,
+    "latency_ms": 438,
+    "detail": "order=2:0.997,0:0.997,1:0.000"
+  },
+  {
+    "capability": "extract",
+    "ok": true,
+    "latency_ms": 592,
+    "detail": "[[\"table name\", \"ipam_ipaddress\"], [\"execution time\", \"320.104 ms\"]]"
+  },
+  {
+    "capability": "classify",
+    "ok": true,
+    "latency_ms": 357,
+    "detail": "label=DESTRUCTIVE score=0.513"
+  },
+  {
+    "capability": "decide",
+    "ok": true,
+    "latency_ms": 652,
+    "detail": "proceed=False confidence=0.136"
+  },
+  {
+    "capability": "guard",
+    "ok": true,
+    "latency_ms": 519,
+    "detail": "verdict=BLOCKED SIE guard: unsafe score 1.000"
+  }
+]
