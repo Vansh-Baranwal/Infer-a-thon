@@ -50,25 +50,25 @@ LLM_COSTS = {
 
 BENCHMARK_CASES = [
     SchemaChangeRequest(
-        description="Migrate the metadata text column to JSONB on zl_orders table",
-        target_table="zl_orders",
+        description="Migrate the metadata text column to JSONB on migrova_orders table",
+        target_table="migrova_orders",
         target_columns=["metadata"],
-        naive_sql_hint="ALTER TABLE zl_orders ALTER COLUMN metadata TYPE JSONB USING metadata::jsonb;",
+        naive_sql_hint="ALTER TABLE migrova_orders ALTER COLUMN metadata TYPE JSONB USING metadata::jsonb;",
     ),
     SchemaChangeRequest(
-        description="Add NOT NULL amount constraint and composite index on zl_orders",
-        target_table="zl_orders",
+        description="Add NOT NULL amount constraint and composite index on migrova_orders",
+        target_table="migrova_orders",
         target_columns=["amount", "user_id", "status"],
         naive_sql_hint=(
-            "ALTER TABLE zl_orders ADD CONSTRAINT chk_amount CHECK (amount > 0);\n"
-            "CREATE INDEX idx_composite ON zl_orders(user_id, status, created_at);"
+            "ALTER TABLE migrova_orders ADD CONSTRAINT chk_amount CHECK (amount > 0);\n"
+            "CREATE INDEX idx_composite ON migrova_orders(user_id, status, created_at);"
         ),
     ),
     SchemaChangeRequest(
-        description="Fix query plan regression for LOWER(status) filter on zl_orders",
-        target_table="zl_orders",
+        description="Fix query plan regression for LOWER(status) filter on migrova_orders",
+        target_table="migrova_orders",
         target_columns=["status"],
-        naive_sql_hint="SELECT * FROM zl_orders WHERE LOWER(status) = 'active';",
+        naive_sql_hint="SELECT * FROM migrova_orders WHERE LOWER(status) = 'active';",
     ),
 ]
 

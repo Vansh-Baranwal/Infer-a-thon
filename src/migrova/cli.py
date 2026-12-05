@@ -246,9 +246,9 @@ def seed(
     console.print(f"[bold green]✓ Seeded: {result}[/]")
 
     # Verify
-    actual = seeder.verify_row_count("zl_orders")
+    actual = seeder.verify_row_count("migrova_orders")
     color = "green" if actual >= orders else "red"
-    console.print(f"[{color}]Verified: {actual:,} rows in zl_orders[/]")
+    console.print(f"[{color}]Verified: {actual:,} rows in migrova_orders[/]")
 
 
 if __name__ == "__main__":

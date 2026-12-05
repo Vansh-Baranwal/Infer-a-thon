@@ -2,7 +2,10 @@
 Fast 1,000,000-row synthetic data seeder.
 
 Uses PostgreSQL COPY (psycopg v3 copy()) for maximum throughput.
-Target: seed 1M rows in under 10 seconds.
+Target: seed 1M rows in under 30 seconds on Windows local PG.
+
+Tables used: migrova_orders, migrova_users
+(These are Migr-Ova's own demo tables, NOT NetBox internals.)
 """
 
 from __future__ import annotations
@@ -20,6 +23,9 @@ from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TaskPr
 
 console = Console()
 
+TARGET_TABLE = "migrova_orders"
+USERS_TABLE = "migrova_users"
+
 
 def _random_string(length: int = 20) -> str:
     return "".join(random.choices(string.ascii_lowercase, k=length))
@@ -36,15 +42,16 @@ def _random_status() -> str:
 def _random_ts() -> str:
     base = datetime(2020, 1, 1, tzinfo=timezone.utc)
     offset = timedelta(seconds=random.randint(0, 4 * 365 * 24 * 3600))
-    return (base + offset).isoformat()
+    dt = base + offset
+    return dt.strftime("%Y-%m-%d %H:%M:%S+00")
 
 
 # =============================================================================
-# Schema creation for target table
+# Schema creation
 # =============================================================================
 
 CREATE_ORDERS_TABLE = """
-CREATE TABLE IF NOT EXISTS zl_orders (
+CREATE TABLE IF NOT EXISTS migrova_orders (
     id          BIGSERIAL PRIMARY KEY,
     user_id     BIGINT NOT NULL,
     status      VARCHAR(20) NOT NULL DEFAULT 'pending',
@@ -57,9 +64,9 @@ CREATE TABLE IF NOT EXISTS zl_orders (
 """
 
 CREATE_USERS_TABLE = """
-CREATE TABLE IF NOT EXISTS zl_users (
+CREATE TABLE IF NOT EXISTS migrova_users (
     id          BIGSERIAL PRIMARY KEY,
-    email       VARCHAR(255) NOT NULL UNIQUE,
+    email       VARCHAR(255) NOT NULL,
     name        VARCHAR(255) NOT NULL,
     status      VARCHAR(20) NOT NULL DEFAULT 'active',
     metadata    JSONB,
@@ -67,58 +74,34 @@ CREATE TABLE IF NOT EXISTS zl_users (
 );
 """
 
-CREATE_ITEMS_TABLE = """
-CREATE TABLE IF NOT EXISTS zl_order_items (
-    id          BIGSERIAL PRIMARY KEY,
-    order_id    BIGINT NOT NULL REFERENCES zl_orders(id),
-    sku         VARCHAR(50) NOT NULL,
-    quantity    INT NOT NULL DEFAULT 1,
-    unit_price  NUMERIC(10, 2) NOT NULL,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-"""
-
 
 class DatabaseSeeder:
     """
-    Seeds the Migr-Ova test database with realistic synthetic data.
-
-    Uses PostgreSQL COPY for maximum throughput — typical seeding time
-    for 1M rows is 3–8 seconds depending on disk speed.
+    Seeds the Migr-Ova test database with realistic synthetic data via COPY.
     """
 
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
 
     def setup_schema(self) -> None:
-        """Create all required tables."""
+        """Create all required tables and indexes."""
         with psycopg.connect(self.database_url, autocommit=True) as conn:
             conn.execute(CREATE_ORDERS_TABLE)
             conn.execute(CREATE_USERS_TABLE)
-            conn.execute(CREATE_ITEMS_TABLE)
-            # Create basic indexes
             conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_zl_orders_user_id ON zl_orders(user_id)"
+                "CREATE INDEX IF NOT EXISTS idx_migrova_orders_user_id ON migrova_orders(user_id)"
             )
             conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_zl_orders_status ON zl_orders(status)"
+                "CREATE INDEX IF NOT EXISTS idx_migrova_orders_status ON migrova_orders(status)"
             )
             conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_zl_orders_created_at ON zl_orders(created_at)"
+                "CREATE INDEX IF NOT EXISTS idx_migrova_orders_created_at ON migrova_orders(created_at)"
             )
-        console.print("[green]Schema created successfully[/]")
+        console.print("[green]Schema ready[/]")
 
-    def seed_orders(
-        self,
-        total_rows: int = 1_000_000,
-        batch_size: int = 50_000,
-    ) -> int:
-        """
-        Seed zl_orders with total_rows rows using COPY.
-
-        Returns actual rows inserted.
-        """
-        console.print(f"[cyan]Seeding {total_rows:,} rows into zl_orders...[/]")
+    def seed_orders(self, total_rows: int = 1_000_000, batch_size: int = 10_000) -> int:
+        """Seed migrova_orders with total_rows rows using COPY."""
+        console.print(f"[cyan]Seeding {total_rows:,} rows into {TARGET_TABLE}...[/]")
         t0 = time.perf_counter()
         inserted = 0
 
@@ -138,11 +121,11 @@ class DatabaseSeeder:
                     for _ in range(batch):
                         user_id = random.randint(1, 100_000)
                         status = _random_status()
-                        metadata = f"order-meta-{_random_string(16)}"
-                        amount = round(random.uniform(1.0, 9999.99), 2)
+                        metadata = f"meta-{_random_string(16)}"
+                        amount = round(random.uniform(0.01, 9999.99), 2)
                         currency = random.choice(["USD", "EUR", "GBP"])
                         ts = _random_ts()
-                        # Tab-separated for COPY
+                        # Tab-separated for COPY (id is BIGSERIAL — use \N for auto)
                         buf.write(
                             f"\\N\t{user_id}\t{status}\t{metadata}\t{amount}\t{currency}\t{ts}\t{ts}\n"
                         )
@@ -150,7 +133,9 @@ class DatabaseSeeder:
                     buf.seek(0)
                     with conn.cursor() as cur:
                         with cur.copy(
-                            "COPY zl_orders (id, user_id, status, metadata, amount, currency, created_at, updated_at) FROM STDIN"
+                            "COPY migrova_orders "
+                            "(id, user_id, status, metadata, amount, currency, created_at, updated_at) "
+                            "FROM STDIN"
                         ) as copy:
                             copy.write(buf.read())
 
@@ -159,79 +144,60 @@ class DatabaseSeeder:
                     progress.update(task, advance=batch)
 
         elapsed = time.perf_counter() - t0
-        rate = inserted / elapsed
+        rate = inserted / elapsed if elapsed > 0 else 0
         console.print(
             f"[bold green]Seeded {inserted:,} rows in {elapsed:.1f}s "
             f"({rate:,.0f} rows/sec)[/]"
         )
         return inserted
 
-    def seed_users(self, total_rows: int = 100_000) -> int:
-        """Seed zl_users."""
+    def seed_users(self, total_rows: int = 10_000) -> int:
+        """Seed migrova_users (smaller table, just for realistic joins)."""
         t0 = time.perf_counter()
         inserted = 0
-        batch_size = 10_000
+        batch_size = 1_000
 
         with psycopg.connect(self.database_url) as conn:
             while inserted < total_rows:
                 batch = min(batch_size, total_rows - inserted)
-                buf = io.StringIO()
+                rows = []
                 for _ in range(batch):
-                    email = _random_email()
-                    name = f"{_random_string(6)} {_random_string(8)}"
-                    status = _random_status()
-                    metadata = "{}"
-                    ts = _random_ts()
-                    buf.write(f"\\N\t{email}\t{name}\t{status}\t{metadata}\t{ts}\n")
-                buf.seek(0)
+                    rows.append((
+                        _random_email(),
+                        f"{_random_string(6)} {_random_string(8)}",
+                        _random_status(),
+                    ))
                 with conn.cursor() as cur:
-                    try:
-                        with cur.copy(
-                            "COPY zl_users (id, email, name, status, metadata, created_at) FROM STDIN"
-                        ) as copy:
-                            copy.write(buf.read())
-                        conn.commit()
-                        inserted += batch
-                    except Exception:
-                        conn.rollback()
-                        # Email uniqueness collision — seed one by one
-                        for _ in range(batch):
-                            try:
-                                conn.execute(
-                                    "INSERT INTO zl_users (email, name, status) VALUES (%s, %s, %s)",
-                                    (_random_email(), _random_string(10), _random_status()),
-                                )
-                            except Exception:
-                                pass
-                        conn.commit()
-                        inserted += batch
+                    cur.executemany(
+                        "INSERT INTO migrova_users (email, name, status) VALUES (%s, %s, %s) "
+                        "ON CONFLICT DO NOTHING",
+                        rows,
+                    )
+                conn.commit()
+                inserted += batch
 
         elapsed = time.perf_counter() - t0
         console.print(f"[green]Seeded ~{inserted:,} users in {elapsed:.1f}s[/]")
         return inserted
 
-    def verify_row_count(self, table: str = "zl_orders") -> int:
+    def verify_row_count(self, table: str = "migrova_orders") -> int:
         """Return exact row count for a table."""
         with psycopg.connect(self.database_url, autocommit=True) as conn:
             row = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()
             return row[0] if row else 0
 
-    def seed_all(self, orders: int = 1_000_000, users: int = 100_000) -> dict:
+    def seed_all(self, orders: int = 1_000_000, users: int = 10_000) -> dict:
         """Seed all tables and verify counts."""
         self.setup_schema()
-
-        # Check if already seeded
-        existing = self.verify_row_count("zl_orders")
+        existing = self.verify_row_count("migrova_orders")
         if existing >= orders:
-            console.print(f"[yellow]Already seeded: {existing:,} rows in zl_orders. Skipping.[/]")
-            return {"zl_orders": existing, "zl_users": self.verify_row_count("zl_users")}
+            console.print(
+                f"[yellow]Already seeded: {existing:,} rows in {TARGET_TABLE}. Skipping.[/]"
+            )
+            return {"migrova_orders": existing, "migrova_users": self.verify_row_count("migrova_users")}
 
         users_seeded = self.seed_users(users)
         orders_seeded = self.seed_orders(orders)
-
-        result = {
-            "zl_orders": orders_seeded,
-            "zl_users": users_seeded,
-        }
+        result = {"migrova_orders": orders_seeded, "migrova_users": users_seeded}
         console.print(f"[bold green]Seeding complete: {result}[/]")
         return result

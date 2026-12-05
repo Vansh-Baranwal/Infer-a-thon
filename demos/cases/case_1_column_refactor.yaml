@@ -2,17 +2,17 @@
 # Migrate 'metadata' TEXT -> JSONB on a 1M-row table under concurrent load.
 
 name: "Case 1: Expand-and-Contract Column Refactor"
-target_table: "zl_orders"
+target_table: "migrova_orders"
 target_columns:
   - metadata
 
 description: >
   Migrate the 'metadata' TEXT column to 'metadata_v2' JSONB on the
-  zl_orders table which has 1,000,000+ rows. Concurrent reads and
+  migrova_orders table which has 1,000,000+ rows. Concurrent reads and
   writes are running at 50+ TPS during the migration.
 
 naive_sql: >
-  ALTER TABLE zl_orders
+  ALTER TABLE migrova_orders
     ALTER COLUMN metadata TYPE JSONB
     USING metadata::jsonb;
 
@@ -48,9 +48,9 @@ assertions:
   - type: zero_failures
     max_failures: 0
   - type: row_count
-    table: zl_orders
+    table: migrova_orders
     min_rows: 1000000
   - type: column_exists
-    table: zl_orders
+    table: migrova_orders
     column: metadata_v2
     data_type: jsonb

@@ -1,7 +1,7 @@
 # Case 5: Abstention Demo — Low Confidence / Ambiguous Business Logic
 
 name: "Case 5: Abstention Demo — Ambiguous Business Logic"
-target_table: "zl_orders"
+target_table: "migrova_orders"
 target_columns:
   - metadata
 

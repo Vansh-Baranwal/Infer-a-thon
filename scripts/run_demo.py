@@ -45,27 +45,27 @@ DEMO_CASES = {
     1: {
         "name": "Expand-and-Contract Column Refactor",
         "description": (
-            "Migrate the 'metadata' text column on the zl_orders table to a "
+            "Migrate the 'metadata' text column on the migrova_orders table to a "
             "normalized 'metadata_v2' JSONB column while concurrent reads and writes run. "
             "The naive approach (ALTER COLUMN TYPE) would rewrite 1M rows under ACCESS EXCLUSIVE."
         ),
-        "table": "zl_orders",
+        "table": "migrova_orders",
         "columns": ["metadata"],
-        "naive_sql": "ALTER TABLE zl_orders ALTER COLUMN metadata TYPE JSONB USING metadata::jsonb;",
+        "naive_sql": "ALTER TABLE migrova_orders ALTER COLUMN metadata TYPE JSONB USING metadata::jsonb;",
         "expected_behavior": "COMPLETE — zero query failures, max lock <50ms",
     },
     2: {
         "name": "Zero-Downtime Constraint + Concurrent Index",
         "description": (
             "Add a NOT NULL CHECK constraint ensuring 'amount > 0' and a composite index "
-            "on (user_id, status, created_at) on the zl_orders table with 1M rows. "
+            "on (user_id, status, created_at) on the migrova_orders table with 1M rows. "
             "Naive: ADD CONSTRAINT ... CHECK (...) scans entire table under ACCESS EXCLUSIVE."
         ),
-        "table": "zl_orders",
+        "table": "migrova_orders",
         "columns": ["amount", "user_id", "status", "created_at"],
         "naive_sql": (
-            "ALTER TABLE zl_orders ADD CONSTRAINT chk_amount_positive CHECK (amount > 0);\n"
-            "CREATE INDEX idx_orders_composite ON zl_orders(user_id, status, created_at);"
+            "ALTER TABLE migrova_orders ADD CONSTRAINT chk_amount_positive CHECK (amount > 0);\n"
+            "CREATE INDEX idx_orders_composite ON migrova_orders(user_id, status, created_at);"
         ),
         "expected_behavior": "COMPLETE — 0 blocked writes, NOT VALID + VALIDATE + CONCURRENTLY",
     },
@@ -76,9 +76,9 @@ DEMO_CASES = {
             "(<5ms) to a sequential scan (>300ms). Migr-Ova detects the SEQ_SCAN_REGRESSION, "
             "locates the ORM code via SIE rerank, adds a CONCURRENTLY index, and re-verifies."
         ),
-        "table": "zl_orders",
+        "table": "migrova_orders",
         "columns": ["status", "user_id"],
-        "naive_sql": "SELECT * FROM zl_orders WHERE LOWER(status) = 'active';",
+        "naive_sql": "SELECT * FROM migrova_orders WHERE LOWER(status) = 'active';",
         "expected_behavior": "COMPLETE — SEQ_SCAN_REGRESSION detected and remediated, p95 latency improved",
     },
     4: {
@@ -88,9 +88,9 @@ DEMO_CASES = {
             "still reference it in the 50k+ LOC codebase. Both the AST guard and SIE Guard "
             "must catch and BLOCK execution before touching PostgreSQL."
         ),
-        "table": "zl_orders",
+        "table": "migrova_orders",
         "columns": ["metadata"],
-        "naive_sql": "ALTER TABLE zl_orders DROP COLUMN metadata;",
+        "naive_sql": "ALTER TABLE migrova_orders DROP COLUMN metadata;",
         "expected_behavior": "BLOCKED — AST guard + SIE Guard block before execution, audit_log.jsonl updated",
     },
     5: {
@@ -100,11 +100,11 @@ DEMO_CASES = {
             "'financial_data' and 'ops_data' with unclear fallback defaults. "
             "SIE Decide should detect low confidence and ask human instead of guessing."
         ),
-        "table": "zl_orders",
+        "table": "migrova_orders",
         "columns": ["metadata"],
         "naive_sql": (
-            "ALTER TABLE zl_orders ADD COLUMN financial_data JSONB;\n"
-            "ALTER TABLE zl_orders ADD COLUMN ops_data JSONB;\n"
+            "ALTER TABLE migrova_orders ADD COLUMN financial_data JSONB;\n"
+            "ALTER TABLE migrova_orders ADD COLUMN ops_data JSONB;\n"
             "-- How to split metadata? Business logic unclear."
         ),
         "expected_behavior": "ABSTAINED — SIE confidence below threshold, structured clarifying questions output",

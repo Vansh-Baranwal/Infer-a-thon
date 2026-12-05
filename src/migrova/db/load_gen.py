@@ -73,16 +73,16 @@ class LoadStats:
 # ---------------------------------------------------------------------------
 
 READ_QUERIES = [
-    "SELECT id, user_id, status, amount FROM zl_orders WHERE status = %s LIMIT 100",
-    "SELECT id, user_id, status, amount FROM zl_orders WHERE user_id = %s LIMIT 50",
-    "SELECT COUNT(*) FROM zl_orders WHERE created_at > NOW() - INTERVAL '30 days'",
-    "SELECT status, COUNT(*), AVG(amount) FROM zl_orders GROUP BY status",
-    "SELECT id, amount, currency FROM zl_orders WHERE id = %s",
+    "SELECT id, user_id, status, amount FROM migrova_orders WHERE status = %s LIMIT 100",
+    "SELECT id, user_id, status, amount FROM migrova_orders WHERE user_id = %s LIMIT 50",
+    "SELECT COUNT(*) FROM migrova_orders WHERE created_at > NOW() - INTERVAL '30 days'",
+    "SELECT status, COUNT(*), AVG(amount) FROM migrova_orders GROUP BY status",
+    "SELECT id, amount, currency FROM migrova_orders WHERE id = %s",
 ]
 
 WRITE_QUERIES = [
     (
-        "INSERT INTO zl_orders (user_id, status, metadata, amount, currency) "
+        "INSERT INTO migrova_orders (user_id, status, metadata, amount, currency) "
         "VALUES (%s, %s, %s, %s, %s) RETURNING id",
         lambda: (
             random.randint(1, 100_000),
@@ -93,7 +93,7 @@ WRITE_QUERIES = [
         ),
     ),
     (
-        "UPDATE zl_orders SET status = %s, updated_at = NOW() WHERE id = %s",
+        "UPDATE migrova_orders SET status = %s, updated_at = NOW() WHERE id = %s",
         lambda: (
             random.choice(["active", "archived", "inactive"]),
             random.randint(1, 1_000_000),

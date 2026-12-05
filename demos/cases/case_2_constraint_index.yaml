@@ -1,7 +1,7 @@
 # Case 2: Zero-Downtime Constraint + Concurrent Index Addition
 
 name: "Case 2: Zero-Downtime Constraint & Concurrent Index"
-target_table: "zl_orders"
+target_table: "migrova_orders"
 target_columns:
   - amount
   - user_id
@@ -10,14 +10,14 @@ target_columns:
 
 description: >
   Add a NOT NULL CHECK constraint ensuring 'amount > 0' and a composite
-  index on (user_id, status, created_at) on the zl_orders table with
+  index on (user_id, status, created_at) on the migrova_orders table with
   1,000,000+ rows and concurrent read/write traffic.
 
 naive_sql: |
-  ALTER TABLE zl_orders
+  ALTER TABLE migrova_orders
     ADD CONSTRAINT chk_amount_positive CHECK (amount > 0);
   CREATE INDEX idx_orders_composite
-    ON zl_orders(user_id, status, created_at);
+    ON migrova_orders(user_id, status, created_at);
 
 naive_failure_reason: >
   ADD CONSTRAINT ... CHECK (...) without NOT VALID scans all 1M rows
@@ -29,7 +29,7 @@ expected_plan:
     sql: |
       SET lock_timeout = '2s';
       SET statement_timeout = '30s';
-      ALTER TABLE zl_orders
+      ALTER TABLE migrova_orders
         ADD CONSTRAINT chk_amount_positive CHECK (amount > 0) NOT VALID;
     lock_class: METADATA_LOCK_RISK
     
@@ -39,10 +39,10 @@ expected_plan:
   phase_d:
     sql: |
       SET lock_timeout = '2s';
-      ALTER TABLE zl_orders
+      ALTER TABLE migrova_orders
         VALIDATE CONSTRAINT chk_amount_positive;
       CREATE INDEX CONCURRENTLY idx_orders_composite
-        ON zl_orders(user_id, status, created_at);
+        ON migrova_orders(user_id, status, created_at);
     lock_class: SAFE_ONLINE
 
 expected_verification_gates:
@@ -64,10 +64,10 @@ assertions:
   - type: zero_failures
     max_failures: 0
   - type: constraint_exists
-    table: zl_orders
+    table: migrova_orders
     constraint: chk_amount_positive
     is_valid: true
   - type: index_exists
-    table: zl_orders
+    table: migrova_orders
     index: idx_orders_composite
     is_valid: true

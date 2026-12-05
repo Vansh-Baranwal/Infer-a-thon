@@ -1,102 +1,71 @@
 # =============================================================================
-# SIE Model Configuration
-# All SIE model slugs and endpoint paths are centralized here.
-# Update model IDs when new versions are released on console.superlinked.com
-# without changing any other source file.
+# SIE model configuration
+#
+# Verified live against SIE Serverless (https://api.superlinked.com) using
+# GET /v1/models and scripts/test_sie_live.py. SIE exposes four primitives:
+#   POST /v1/encode/{model}   embeddings (dense / sparse / multivector)
+#   POST /v1/score/{model}    reranking
+#   POST /v1/extract/{model}  entities, classifications, guardrails
+#   POST /v1/generate/{model} text generation (unused here)
+# Model IDs go in the URL path, URL-encoded (BAAI/bge-m3 -> BAAI%2Fbge-m3).
+# Swap any model here without touching code.
 # =============================================================================
 
-# Base configuration (overridden by SIE_BASE_URL env var)
 base_url: "https://api.superlinked.com"
-api_version: "v1"
 
 models:
-  # ---------------------------------------------------------------------------
-  # Embedding: Dense + Sparse hybrid
-  # Used for: indexing 50k+ LOC repo, hybrid search retrieval
-  # ---------------------------------------------------------------------------
+  # Hybrid code-search embeddings: one call returns dense + sparse vectors.
   embed:
-    model_id: "sentence-transformers/all-MiniLM-L6-v2"
-    endpoint: "/embed"
-    # Sparse embedding for BM25-style keyword matching
-    sparse_model_id: "prithivida/Splade_PP_en_v1"
-    sparse_endpoint: "/embed/sparse"
-    # Embedding dimensions
-    dense_dim: 384
-    batch_size: 64
-    max_tokens: 512
-
-  # ---------------------------------------------------------------------------
-  # Reranking: Cross-encoder precision ranking
-  # Used for: ranking impact sites before passing to frontier LLM
-  # ---------------------------------------------------------------------------
-  rerank:
-    model_id: "cross-encoder/ms-marco-MiniLM-L-6-v2"
-    endpoint: "/rerank"
-    top_k: 20          # Return top 20 after reranking
+    model_id: "BAAI/bge-m3"
+    primitive: "encode"
+    output_types: ["dense", "sparse"]
+    dense_dim: 1024
     batch_size: 32
+    max_chars: 2000          # chunks are truncated before encoding
+    concurrency: 8           # parallel requests (SIE limit is 32 concurrent)
 
-  # ---------------------------------------------------------------------------
-  # Extraction: Structured data extraction from verbose text
-  # Used for: parsing EXPLAIN ANALYZE JSON, pg_locks telemetry
-  # ---------------------------------------------------------------------------
+  # Cross-encoder reranking of impact sites.
+  rerank:
+    model_id: "Qwen/Qwen3-Reranker-0.6B"
+    primitive: "score"
+    top_k: 20
+
+  # Entity extraction from EXPLAIN plans and pg_locks text.
   extract:
-    model_id: "superlinked/extract-v1"
-    endpoint: "/extract"
-    # Fallback: use LLM-based extraction if SIE extract unavailable
-    fallback_to_llm: true
+    model_id: "fastino/gliner2-large-v1"
+    primitive: "extract"
+    plan_labels: ["scan node type", "table name", "index name", "execution time"]
 
-  # ---------------------------------------------------------------------------
-  # Classification: Multi-class text classification
-  # Used for: DDL lock risk (4 classes), query plan risk (3 classes)
-  # ---------------------------------------------------------------------------
+  # Zero-shot classification of DDL lock risk and query plans.
   classify:
-    model_id: "superlinked/classify-v1"
-    endpoint: "/classify"
-    # DDL lock risk classes
-    ddl_classes:
-      - "SAFE_ONLINE"
-      - "METADATA_LOCK_RISK"
-      - "TABLE_REWRITE_BLOCKING"
-      - "DESTRUCTIVE"
-    # Query plan risk classes
-    plan_classes:
-      - "INDEX_OPTIMAL"
-      - "SEQ_SCAN_REGRESSION"
-      - "SORT_SPILL_RISK"
+    model_id: "fastino/GLiNER2.5-Decide"
+    primitive: "extract"
+    ddl_classes: ["SAFE_ONLINE", "METADATA_LOCK_RISK", "TABLE_REWRITE_BLOCKING", "DESTRUCTIVE"]
+    plan_classes: ["INDEX_OPTIMAL", "SEQ_SCAN_REGRESSION", "SORT_SPILL_RISK"]
 
-  # ---------------------------------------------------------------------------
-  # Decision / Routing: Confidence-gated autonomous vs. human routing
-  # Used for: determining if agent can proceed autonomously
-  # ---------------------------------------------------------------------------
+  # Proceed-or-abstain routing. Same Decide model with routing labels.
   decide:
-    model_id: "superlinked/decide-v1"
-    endpoint: "/decide"
-    confidence_threshold: 0.75   # Overridden by SIE_CONFIDENCE_THRESHOLD env var
-    abstain_on_error: true       # Fail-safe: abstain if decide call fails
+    model_id: "fastino/GLiNER2.5-Decide"
+    primitive: "extract"
+    proceed_label: "the requested change and its data mapping are fully specified"
+    abstain_label: "the business rules for transforming the data are ambiguous or unspecified"
+    abstain_on_error: true
 
-  # ---------------------------------------------------------------------------
-  # Guard: Semantic safety check
-  # Used for: inspecting every generated SQL, shell command, code patch
-  # ---------------------------------------------------------------------------
+  # Semantic safety check on generated SQL, shell commands, and patches.
   guard:
-    model_id: "superlinked/guard-v1"
-    endpoint: "/guard"
-    # Always block on guard error (fail-closed)
+    model_id: "fastino/gliguard-LLMGuardrails-300M"
+    primitive: "extract"
+    labels: ["safe", "unsafe"]
+    classification_task: "prompt_safety"
+    unsafe_threshold: 0.5
     fail_closed: true
-    # Patterns that trigger immediate BLOCK (belt-and-suspenders with AST layer)
     blocked_patterns:
       - "DROP TABLE"
       - "TRUNCATE"
       - "DROP DATABASE"
-      - "DELETE FROM.*WHERE.*1=1"
-      - "disable.*trigger"
       - "SET session_replication_role"
 
-# ---------------------------------------------------------------------------
-# Timeouts and retry policy
-# ---------------------------------------------------------------------------
 http:
-  timeout_seconds: 30
-  max_retries: 3
-  retry_backoff_factor: 1.5
-  retry_on_status: [429, 500, 502, 503, 504]
+  timeout_seconds: 120       # cold models take ~30 s to provision
+  max_retries: 6
+  max_retry_after_seconds: 30

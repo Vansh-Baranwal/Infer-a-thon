@@ -1,7 +1,7 @@
 # Case 3: Query-Plan Regression Detection & Automatic Remediation
 
 name: "Case 3: Query-Plan Regression Detection & Remediation"
-target_table: "zl_orders"
+target_table: "migrova_orders"
 target_columns:
   - status
   - user_id
@@ -14,13 +14,13 @@ description: >
 
 affected_query: >
   SELECT id, user_id, status, amount
-  FROM zl_orders
+  FROM migrova_orders
   WHERE LOWER(status) = 'active'
   ORDER BY created_at DESC
   LIMIT 100
 
 regression_trigger: >
-  The existing index idx_zl_orders_status is on the raw status column.
+  The existing index idx_migrova_orders_status is on the raw status column.
   Using LOWER(status) forces a sequential scan because PostgreSQL cannot
   use the plain index for a function-wrapped column comparison.
 
@@ -33,8 +33,8 @@ expected_plan:
   
   remediation:
     sql: |
-      CREATE INDEX CONCURRENTLY idx_zl_orders_status_lower
-        ON zl_orders(LOWER(status));
+      CREATE INDEX CONCURRENTLY idx_migrova_orders_status_lower
+        ON migrova_orders(LOWER(status));
     or_orm_fix: >
       Change ORM filter from LOWER(status) to status__iexact
       (which Django handles with proper index usage on some backends)
@@ -53,7 +53,7 @@ expected_verification_gates:
 
 assertions:
   - type: explain_plan
-    query: "SELECT id FROM zl_orders WHERE LOWER(status) = 'active' LIMIT 100"
+    query: "SELECT id FROM migrova_orders WHERE LOWER(status) = 'active' LIMIT 100"
     expected_node: "Index Scan"
     forbidden_node: "Seq Scan"
   - type: latency_improvement

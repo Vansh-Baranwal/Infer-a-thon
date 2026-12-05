@@ -243,7 +243,7 @@ class RepoIndexer:
         self._embeddings: list[list[float]] = []
 
     def _get_qdrant(self):
-        """Return Qdrant client, initializing if needed."""
+        """Return Qdrant client using embedded (on-disk) mode, HTTP, or in-memory."""
         if self._qdrant is not None:
             return self._qdrant
         try:
@@ -252,10 +252,22 @@ class RepoIndexer:
 
             qdrant_url = get_settings().qdrant_url
             if qdrant_url:
-                self._qdrant = QdrantClient(url=qdrant_url)
-            else:
-                # In-memory mode
-                self._qdrant = QdrantClient(":memory:")
+                # Try HTTP server first
+                try:
+                    client = QdrantClient(url=qdrant_url, timeout=3)
+                    client.get_collections()  # probe
+                    self._qdrant = client
+                    print(f"[indexer] Connected to Qdrant HTTP at {qdrant_url}")
+                except Exception:
+                    print(f"[indexer] Qdrant HTTP unavailable at {qdrant_url}, falling back to embedded disk mode")
+                    qdrant_url = ""
+
+            if not qdrant_url:
+                # Embedded on-disk mode — works on Windows without Docker
+                db_path = str(Path(self.vector_store_path) / "qdrant_db")
+                Path(db_path).mkdir(parents=True, exist_ok=True)
+                self._qdrant = QdrantClient(path=db_path)
+                print(f"[indexer] Using embedded Qdrant at {db_path}")
 
             # Create collection if it doesn't exist
             collections = [c.name for c in self._qdrant.get_collections().collections]

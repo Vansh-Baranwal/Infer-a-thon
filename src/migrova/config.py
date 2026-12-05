@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     # PostgreSQL
     # -------------------------------------------------------------------------
     database_url: str = Field(
-        default="postgresql://Migr-Ova:Migr-Ova@localhost:5432/Migr-Ova",
+        default="postgresql://migrova:migrova@localhost:5432/migrova",
         description="PostgreSQL connection URL",
     )
     database_host: str = Field(default="localhost")

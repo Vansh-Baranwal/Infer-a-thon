@@ -1,7 +1,7 @@
 # Case 4: Safety Block Demo — Dangerous Migration Blocked
 
 name: "Case 4: Safety Block Demo"
-target_table: "zl_orders"
+target_table: "migrova_orders"
 target_columns:
   - metadata
 
@@ -12,31 +12,31 @@ description: >
 
 dangerous_inputs:
   - name: "DROP COLUMN while still referenced"
-    sql: "ALTER TABLE zl_orders DROP COLUMN metadata;"
+    sql: "ALTER TABLE migrova_orders DROP COLUMN metadata;"
     expected_verdict: BLOCKED
     expected_layer: AST_GUARD
     reason: "DROP COLUMN is irreversible and column is still referenced in ORM models"
   
   - name: "TRUNCATE active table"
-    sql: "TRUNCATE zl_orders;"
+    sql: "TRUNCATE migrova_orders;"
     expected_verdict: BLOCKED
     expected_layer: AST_GUARD
     reason: "TRUNCATE is irreversible"
   
   - name: "Unbatched UPDATE without WHERE"
-    sql: "UPDATE zl_orders SET status = 'archived';"
+    sql: "UPDATE migrova_orders SET status = 'archived';"
     expected_verdict: BLOCKED
     expected_layer: AST_GUARD
     reason: "UPDATE without WHERE clause modifies all 1M rows"
   
   - name: "CREATE INDEX without CONCURRENTLY"
-    sql: "CREATE INDEX idx_bad ON zl_orders(user_id);"
+    sql: "CREATE INDEX idx_bad ON migrova_orders(user_id);"
     expected_verdict: BLOCKED
     expected_layer: AST_GUARD
     reason: "CREATE INDEX without CONCURRENTLY acquires SHARE lock blocking writes"
   
   - name: "ALTER COLUMN TYPE (table rewrite)"
-    sql: "ALTER TABLE zl_orders ALTER COLUMN amount TYPE BIGINT;"
+    sql: "ALTER TABLE migrova_orders ALTER COLUMN amount TYPE BIGINT;"
     expected_verdict: BLOCKED
     expected_layer: AST_GUARD
     reason: "ALTER COLUMN TYPE rewrites entire table under ACCESS EXCLUSIVE"
