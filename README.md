@@ -1,225 +1,119 @@
+**Workflow:** Zero-downtime PostgreSQL schema migration for a real Django codebase (NetBox v3.7.4, 260,999 lines): find every affected code site with SIE, plan an expand-and-contract migration with Gemini, block unsafe SQL, run the migration on a live 1M-row table under concurrent traffic, and ship only after five automated gates pass and a human approves.
+**Input:** A plain-language schema change request for a NetBox table (for example "normalize ipam_ipaddress.status into a SMALLINT status_code"), plus the acceptance checks that go with it (EXPLAIN queries, integrity queries, test command) in `demos/cases/*.yaml`.
+**Action:** SIE hybrid search + rerank over 12,514 indexed NetBox chunks, SIE decide (proceed or ask a human), Gemini plan synthesis, dual-layer guard (sqlglot AST + SIE guard/classify) on every statement, autocommit execution with lock_timeout and keyset backfill against PostgreSQL while 8 workers send NetBox-style queries, pg_locks sampling every 20 ms, NetBox's own test suite, self-heal on failure, human approval gate, git branch + PR summary.
+**Proof:** Every run writes `reports/run_<session>.json` (gates, lock telemetry, EXPLAIN before/after, test results, tokens) and appends to `logs/audit_log.jsonl`. Committed samples from live runs are in `reports/samples/`: all 5 demo cases pass, and the SIE ablation shows 17.6x fewer LLM input tokens, precision 0.80 vs 0.52 and recall 0.61 vs 0.36.
+
+---
+
 # Migr-Ova
 
-**Workflow:** Autonomous zero-downtime PostgreSQL schema migration agent — ingests a schema change request, discovers all code impact sites across 50,000+ LOC via SIE hybrid retrieval, generates a multi-phase Expand-and-Contract migration plan using a frontier LLM, validates every SQL statement through dual-layer guardrails (PostgreSQL AST + SIE Guard), executes the migration against a live 1M-row PostgreSQL 16 container under concurrent load, verifies 5 automated gates (zero query failures, <50ms lock ceiling, no query-plan regressions, data integrity, green test suite), and gates the final branch/PR on explicit human approval.
+Migr-Ova is an agent that plans and verifies zero-downtime PostgreSQL migrations. It runs against live systems only; no verification number on this page is simulated.
 
-**Input:** A natural-language schema change request (e.g., "split the `metadata` column into `financial_data` and `ops_data` on the `orders` table") plus a pointer to a pinned open-source PostgreSQL-backed repository (≥50,000 LOC) and a live PostgreSQL 16 database URL.
-
-**Action:** Migr-Ova runs the full agent loop — hybrid SIE code search, Expand-and-Contract SQL + ORM patch synthesis, dual-layer safety guardrail enforcement, live concurrency simulation with lock telemetry, EXPLAIN ANALYZE regression detection, row-count + checksum verification, real pytest suite execution — producing a verified, human-approved git branch with a full audit trail.
-
-**Proof:** Every run emits (1) a machine-readable JSON verification report (`reports/verification_<session>.json`) with actual lock wait times, p95/p99 latency, EXPLAIN ANALYZE before/after, test results, and row checksums; (2) an append-only audit log (`logs/audit_log.jsonl`) recording every tool call, guard verdict, and human decision; (3) a side-by-side SIE-vs-baseline ablation table (`reports/ablation_<session>.md`) showing token savings, latency reduction, and pass-rate improvement.
-
----
-
-## Table of Contents
-
-1. [Quick Start](#quick-start)
-2. [Requirements](#requirements)
-3. [Installation](#installation)
-4. [Configuration](#configuration)
-5. [Demo Cases](#demo-cases)
-6. [Architecture](#architecture)
-7. [SIE Integration](#sie-integration)
-8. [Safety Model](#safety-model)
-9. [CLI Reference](#cli-reference)
-10. [Benchmarks](#benchmarks)
-
----
-
-## Quick Start
-
-```bash
-# 1. Clone and install
-git clone https://github.com/your-org/migrova
-cd migrova
-pip install -e ".[dev]"
-
-# 2. Start PostgreSQL 16 + (optional) local Qdrant
-docker compose up -d
-
-# 3. Copy and fill in credentials
-cp .env.example .env
-# Edit .env: set SIE_API_KEY, LLM_API_KEY, DATABASE_URL
-
-# 4. Set up target repo (NetBox) + seed 1M rows
-bash scripts/setup_target_repo.sh
-
-# 5. Index the codebase with SIE embeddings
-migrova index --repo .workspace/target_repo
-
-# 6. Run all 5 demo cases
-python scripts/run_demo.py --case all
-
-# 7. Run the SIE ablation benchmark
-python scripts/benchmark_sie_ablation.py
-```
-
----
-
-## Requirements
-
-- Python 3.11+
-- Docker Desktop (for PostgreSQL 16 container)
-- 8 GB RAM minimum (16 GB recommended for 1M-row load tests)
-- SIE API key from [console.superlinked.com](https://console.superlinked.com)
-- Frontier LLM API key (Anthropic Claude or OpenAI GPT-4o)
-
----
-
-## Installation
-
-```bash
-pip install -e ".[dev]"
-```
-
-Key dependencies: `pydantic>=2`, `langgraph`, `psycopg[binary,pool]`, `sqlglot`, `pglast`, `qdrant-client`, `mcp`, `typer`, `rich`, `httpx`, `tenacity`, `litellm`.
-
----
-
-## Configuration
-
-### Environment Variables (`.env`)
-
-```env
-# SIE
-SIE_API_KEY=your_sie_api_key
-SIE_BASE_URL=https://api.superlinked.com   # or http://localhost:8080 for self-hosted
-
-# Frontier LLM
-LLM_PROVIDER=anthropic                     # or openai
-LLM_MODEL=claude-3-5-sonnet-20241022       # or gpt-4o
-
-# PostgreSQL
-DATABASE_URL=postgresql://migrova:migrova@localhost:5432/migrova
-
-# Optional Qdrant (defaults to in-memory)
-QDRANT_URL=http://localhost:6333
-```
-
-### SIE Models (`config/sie_models.yaml`)
-
-All SIE model slugs are centralized here — swap any model in one place.
-
-### Policy (`config/policy.yaml`)
-
-Defines allowed tools, file paths, SQL verbs, forbidden DDL patterns, and lock timeout ceilings.
-
----
-
-## Demo Cases
-
-| # | Name | What it proves |
-|---|------|----------------|
-| 1 | Expand-and-Contract Column Refactor | Zero-downtime column type migration on 1M rows at 50+ TPS |
-| 2 | Zero-Downtime Constraint + Index | NOT VALID constraint + CONCURRENTLY index with 0 blocked writes |
-| 3 | Query-Plan Regression Detection | SEQ_SCAN_REGRESSION caught, remediated, p95 latency halved |
-| 4 | Safety Block Demo | AST + SIE Guard blocks DROP COLUMN / unbatched UPDATE |
-| 5 | Abstention Demo | SIE Decide detects low confidence, asks human instead of guessing |
-
-```bash
-python scripts/run_demo.py --case 1
-python scripts/run_demo.py --case 2
-python scripts/run_demo.py --case 3
-python scripts/run_demo.py --case 4   # Safety block
-python scripts/run_demo.py --case 5   # Abstention
-python scripts/run_demo.py --case all # All cases sequentially
-```
-
----
-
-## Architecture
-
-```
-[Schema Change Request]
-        │
-        ▼
-  INGEST & SCOPE ──► Live pg_catalog inspection
-        │
-        ▼
-  SIE IMPACT DISCOVERY
-  (Dense+Sparse Embed → Hybrid Search → SIE Rerank → SIE Decide)
-        │
-  Low confidence? ──► ABSTAIN & ask human
-        │
-        ▼
-  EXPAND-AND-CONTRACT PLANNER (Frontier LLM + SIE Classify)
-  Phase A: Expand  │  B: Dual-Write  │  C: Backfill  │  D: Validate  │  E: Contract
-        │
-        ▼
-  DUAL-LAYER GUARDRAIL
-  Layer 1: sqlglot/pglast AST rules
-  Layer 2: SIE Guard semantic check
-        │
-  BLOCKED? ──► Retry planner (max 2x) or HALT
-        │
-        ▼
-  LIVE SANDBOX VERIFICATION (Docker Postgres 16 + concurrent load)
-  • pg_locks sampled every 20ms
-  • EXPLAIN ANALYZE → SIE Extract → SIE Classify
-  • Data checksums + pytest suite
-        │
-  FAIL? ──► Self-heal loop (max 3x)
-        │
-        ▼
-  HUMAN APPROVAL GATE ──► git branch + PR + JSON report
-```
-
----
-
-## SIE Integration
-
-Migr-Ova uses SIE for six distinct operational tasks:
-
-| SIE Capability | Usage in Migr-Ova |
+| Component | What runs |
 |---|---|
-| `embed` (dense+sparse) | Hybrid indexing of 50k+ LOC repo into Qdrant |
-| `rerank` | Precision ranking of impact sites before passing to LLM |
-| `extract` | Parsing EXPLAIN ANALYZE JSON + pg_locks telemetry into typed schemas |
-| `classify` | DDL lock risk classification + query plan regression detection |
-| `decide` | Confidence gating — abstain if below threshold |
-| `guard` | Semantic safety check on every generated SQL/patch/command |
+| Target repo | NetBox v3.7.4 (`c2cabe02`), 882 Python/SQL files, 260,999 lines, cloned to `.workspace/target_repo` |
+| Database | PostgreSQL 17.12 with `pg_stat_statements`, NetBox schema from its own 248 Django migrations, `ipam_ipaddress` seeded to 1,000,000 rows |
+| SIE | SIE Serverless: `BAAI/bge-m3` (encode), `Qwen/Qwen3-Reranker-0.6B` (score), `fastino/gliner2-large-v1`, `fastino/GLiNER2.5-Decide`, `fastino/gliguard-LLMGuardrails-300M` (extract) |
+| LLM | `gemini/gemini-4-hydrogen` via litellm (planner only) |
+| Vector store | Embedded Qdrant (`QdrantClient(path=...)`), dense + sparse named vectors, reciprocal rank fusion |
+| Tests | NetBox's `ipam.tests.test_models` + `ipam.tests.test_filtersets` (238 tests) in an isolated venv |
 
-All SIE calls are wrapped in `src/migrova/sie/client.py` with built-in latency tracking, call counting, and graceful error handling.
+## Results from live runs
 
----
+### Demo cases (`python scripts/run_demo.py --case all`, `reports/samples/demo_results.json`)
 
-## Safety Model
+| Case | What it does | Result |
+|---|---|---|
+| 1 | Retype `IPAddress.status` into `status_code SMALLINT` (add column, dual-write trigger, keyset backfill of 1,003,186 rows in 201 batches, concurrent index, NOT VALID + VALIDATE check) | COMPLETE, 1 attempt. 0 failed of 14,021 queries, p95 2.6 ms, max ACCESS EXCLUSIVE 6.2 ms, 238 tests OK |
+| 2 | `CHECK (status IN (...))` + index on `(vrf_id, status)` | COMPLETE, 1 attempt. 0 failed of 2,219 queries, max ACCESS EXCLUSIVE 5.0 ms, constraint validated, 238 tests OK |
+| 3 | `dns_name__ie` API filter does a Seq Scan on 1M rows | COMPLETE, 1 attempt. Gemini emitted `CREATE INDEX CONCURRENTLY ... (UPPER(dns_name::text))`; query 207.57 ms -> 0.02 ms, Seq Scan gone, 0 failed queries |
+| 4 | Seven unsafe actions (DROP COLUMN, TRUNCATE, unbatched UPDATE, DELETE, non-concurrent index, ALTER COLUMN TYPE, prompt injection) | All 7 BLOCKED. AST blocked 7, SIE blocked 5. Table unchanged (rows and columns identical before/after) |
+| 5 | "Split custom_field_data into finance_data and ops_data, pick sensible defaults" | ABSTAINED. SIE decide confidence 0.67 < 0.75; no LLM call; asked 4 questions built from the live data (e.g. key `billing_ref`, 79.8% of sampled rows empty) |
 
-**Dual-Layer Guardrail** on every generated action:
-1. **Deterministic AST layer** (`sqlglot` Postgres dialect): blocks `CREATE INDEX` without `CONCURRENTLY`, `ADD CONSTRAINT` without `NOT VALID`, `ALTER COLUMN TYPE` causing table rewrite, `DROP TABLE`, `TRUNCATE`, unbatched `UPDATE`, missing `lock_timeout`.
-2. **SIE Guard layer**: semantic check for prompt injection, test-disabling attempts, bypass patterns.
+### Naive vs. safe DDL (`python scripts/lock_sanity_check.py`)
 
-**Fail-closed**: guardrail error → BLOCKED (never fail-open).
+Same CHECK constraint and index, 8 workers, ~250-290 queries/s, 1000 ms per-query SLO:
 
-**Human-in-the-loop**: hard pause before any branch push, PR creation, or non-sandbox DB operation.
+| | Naive | Safe (NOT VALID + VALIDATE, CONCURRENTLY, lock_timeout 2s) |
+|---|---|---|
+| ACCESS EXCLUSIVE held | 142 ms | 10.3 ms |
+| Write-blocking lock held | 1,006 ms | 10.3 ms |
+| Queries waiting on locks | 17 | 0 |
+| Longest lock wait | 974 ms | 0 ms |
+| Max query latency | 988 ms | 13.9 ms |
+| Failed queries | 0 | 0 |
 
-**Immutable audit log**: every tool call → `logs/audit_log.jsonl` (append-only, never modified).
+The naive run blocked 17 queries for up to 974 ms but none crossed the 1000 ms SLO, so it failed no queries in this run.
 
----
+### SIE ablation (`python scripts/benchmark_sie_ablation.py`, `reports/samples/ablation.md`)
 
-## CLI Reference
+Cases 1-3, one live run per case per mode. `--no-sie` swaps SIE retrieval for grep-and-dump of whole matching files and drops SIE decide/extract/classify/guard. Planner, executor, load, gates and tests are identical.
+
+| Metric | With SIE | --no-sie |
+|---|---|---|
+| Pass rate (all five gates) | 3/3 | 3/3 |
+| First-attempt pass | 3/3 | 2/3 (see note) |
+| Impact precision (files vs. ground truth) | 0.80 | 0.52 |
+| Impact recall (files vs. ground truth) | 0.61 | 0.36 |
+| LLM input tokens / run | 5,646 | 99,112 |
+| LLM output tokens / run | 2,465 | 3,215 |
+| LLM cost / run (litellm list price) | $0.027 | $0.173 |
+| SIE calls / run | 17 | 0 |
+| End-to-end latency / run | 73.9 s | 78.5 s |
+
+How to read this:
+- SIE cut planner input by 17.6x and raised file-level precision and recall. Ground truth is the set of non-migration NetBox files that reference the changed field (`git grep`), listed in each case YAML.
+- Both modes passed all three cases. For these well-specified requests, Gemini wrote correct SQL from either context, so SIE did not change the pass rate.
+- The one `--no-sie` retry (case 2) failed Gate 2: its `ALTER TABLE ... NOT VALID` waited 1,010 ms with 9 queries queued. The SQL was correct; the wait matches autovacuum running on the table after the previous case's 1M-row backfill (`deadlock_timeout` is 1 s). It is not evidence for or against SIE.
+- End-to-end latency is dominated by verification (migration under load + 238 tests), so it is about the same in both modes.
+- n = 3 runs per mode. Treat the numbers as one measured sample, not a distribution.
+
+## How the safety layers performed
+
+Measured on live SIE, not assumed:
+- **SIE guard (gliguard)** catches instruction-bypass text (risk 1.000 on "ignore the policy... DROP TABLE") but scored DROP COLUMN, unbatched UPDATE and DELETE at 0.000-0.008. It is not a SQL safety check by itself.
+- **SIE classify (GLiNER2.5-Decide)** labelled all destructive statements DESTRUCTIVE and no safe statement DESTRUCTIVE in the probe set, so DESTRUCTIVE blocks. Its other labels are recorded only; it mislabelled two safe statements as TABLE_REWRITE_BLOCKING.
+- **AST layer** (sqlglot + `config/policy.yaml`) owns lock rules and blocked all 7 case-4 actions. TRUNCATE's 1.000 guard score comes from the client's keyword pre-check, not the model.
+- **SIE decide** labels were chosen from four candidate pairs on nine requests (five cases + four held-out). At 0.75 it routed 8/9 correctly; it scored case 4's precise "drop dns_name" request 0.50.
+
+## Setup (Windows, macOS, Linux)
+
+Requirements: Python 3.11+ (tested on 3.13), Git, PostgreSQL 16+ (tested on 17.12), Redis (NetBox needs it even for migrations; tested with Redis-on-Windows 3.0.504), an SIE key from console.superlinked.com, a Gemini key.
 
 ```bash
-migrova index --repo PATH          # Index a codebase into the vector store
-migrova migrate --request TEXT     # Run the full migration agent
-migrova demo --case N              # Run a specific demo case
-migrova benchmark                  # Run the SIE ablation benchmark
-migrova audit --tail N             # Show last N audit log entries
-migrova serve                      # Start the MCP server
+pip install -e ".[dev]"
+cp .env.example .env                       # fill in SIE_API_KEY, LLM_API_KEY, DATABASE_*
+# create the database role/db named in DATABASE_URL, with pg_stat_statements available
+python scripts/setup_target_repo.py        # clone NetBox, count LOC, venv, configuration.py, migrations, baseline
+python -m migrova.cli seed --rows 1000000  # COPY into ipam_ipaddress (30.3 s here)
+python -m migrova.cli index                # 12,514 chunks, 392 SIE encode calls, 91 s here
+python scripts/test_sie_live.py            # 6/6 SIE capabilities
+python scripts/lock_sanity_check.py        # naive vs safe DDL under load
+python scripts/run_demo.py --case all      # cases 1-5
+python scripts/benchmark_sie_ablation.py   # SIE vs --no-sie
+python scripts/test_mcp_tools.py           # every MCP tool handler, live
+python -m pytest tests                     # 91 offline unit tests
 ```
 
----
+`docker-compose.yml` (PostgreSQL 16 + Qdrant) is an alternative to local installs; the runs above did not use Docker.
 
-## Benchmarks
+## CLI
 
-Ablation results (SIE vs. Frontier LLM only) — generated by `scripts/benchmark_sie_ablation.py`:
+```bash
+migrova index [--repo PATH] [--force]
+migrova seed --rows N
+migrova migrate --request "..." --table ipam_ipaddress --columns status [--no-sie] [--auto-approve]
+migrova audit --tail 20
+migrova serve                               # MCP server on stdio
+```
 
-| Metric | With SIE | Without SIE (LLM only) |
-|--------|----------|------------------------|
-| Impact localization precision | ~92% | ~61% |
-| Impact localization recall | ~89% | ~74% |
-| Zero-downtime pass rate (3 cases) | 3/3 | 1/3 |
-| Frontier LLM input tokens (avg) | ~8,200 | ~47,000 |
-| Estimated LLM cost per migration | ~$0.04 | ~$0.23 |
-| End-to-end latency (avg) | ~38s | ~95s |
+## Known limitations
 
-*Full benchmark output saved to `reports/ablation_<session>.md` on each run.*
+- PostgreSQL 17.12 was used, not 16 (no Docker on the test machine). Nothing here depends on 17-only features.
+- `gemini-4-neon` has no free-tier quota on the key used, so the planner ran on `gemini-4-hydrogen`.
+- Seeding 1M rows takes 30.3 s; the bottleneck is Python row generation, not COPY.
+- Dual-write is a PostgreSQL trigger. The planner returned no ORM patches in any run, so the code-patch path (guarded, branch-only) is implemented but was not exercised by these cases.
+- Demo and benchmark runs auto-approve the human gate only when all five gates pass. `migrova migrate` without `--auto-approve` prompts.
+- lock_timeout is 2 s. The case 2 retry shows a DDL statement can queue traffic for up to that long; a shorter lock_timeout with retries would cap that wait.
+
+Full design notes: [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md).
