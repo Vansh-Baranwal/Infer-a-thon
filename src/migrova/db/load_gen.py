@@ -1,8 +1,16 @@
 """
-Async concurrent read/write traffic generator.
+Concurrent read/write traffic against NetBox's ipam_ipaddress table.
 
-Simulates production-like load against the PostgreSQL database while
-migrations are running. Tracks query failures and latency for verification.
+The queries mirror what NetBox's ORM issues for the IPAddress list/detail API:
+lookups by id, status-filtered pages, host lookups via the ipam_ipaddress_host
+index, inserts of new addresses, and status updates.
+
+Every query runs with a client-side SLO (statement_timeout, default 1000 ms).
+A query that is blocked by a migration lock for longer than the SLO counts as a
+failure, which is what Gate 1 measures.
+
+Updates only touch ids 1..HOT_ROW_MAX so integrity checksums over the rest of
+the table can detect unintended changes made by a migration.
 """
 
 from __future__ import annotations
@@ -12,280 +20,180 @@ import random
 import statistics
 import time
 from dataclasses import dataclass, field
-from typing import Callable
 
 import psycopg
 from psycopg_pool import AsyncConnectionPool
 
+from .seeder import HOT_ROW_MAX, TARGET_TABLE
+
+STATUSES = ["active", "reserved", "deprecated", "dhcp", "slaac"]
+
 
 @dataclass
 class LoadStats:
-    """Collected statistics from a load generation run."""
     total_queries: int = 0
     successful_queries: int = 0
     failed_queries: int = 0
     timeout_errors: int = 0
     lock_timeout_errors: int = 0
     latencies_ms: list[float] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
+    errors: dict[str, int] = field(default_factory=dict)
     start_time: float = field(default_factory=time.perf_counter)
     end_time: float = 0.0
 
+    def _pct(self, p: float) -> float:
+        if not self.latencies_ms:
+            return 0.0
+        s = sorted(self.latencies_ms)
+        return s[min(int(len(s) * p), len(s) - 1)]
+
     @property
     def duration_seconds(self) -> float:
-        return self.end_time - self.start_time
+        return max((self.end_time or time.perf_counter()) - self.start_time, 1e-9)
 
     @property
     def tps(self) -> float:
-        if self.duration_seconds <= 0:
-            return 0.0
         return self.total_queries / self.duration_seconds
 
     @property
-    def error_rate(self) -> float:
-        if self.total_queries == 0:
-            return 0.0
-        return self.failed_queries / self.total_queries
+    def p50_latency_ms(self) -> float:
+        return self._pct(0.50)
 
     @property
     def p95_latency_ms(self) -> float:
-        if not self.latencies_ms:
-            return 0.0
-        sorted_lats = sorted(self.latencies_ms)
-        idx = int(len(sorted_lats) * 0.95)
-        return sorted_lats[min(idx, len(sorted_lats) - 1)]
+        return self._pct(0.95)
 
     @property
     def p99_latency_ms(self) -> float:
-        if not self.latencies_ms:
-            return 0.0
-        sorted_lats = sorted(self.latencies_ms)
-        idx = int(len(sorted_lats) * 0.99)
-        return sorted_lats[min(idx, len(sorted_lats) - 1)]
+        return self._pct(0.99)
+
+    @property
+    def max_latency_ms(self) -> float:
+        return max(self.latencies_ms, default=0.0)
 
     @property
     def avg_latency_ms(self) -> float:
         return statistics.mean(self.latencies_ms) if self.latencies_ms else 0.0
 
-
-# ---------------------------------------------------------------------------
-# Query templates for mixed read/write workload
-# ---------------------------------------------------------------------------
-
-READ_QUERIES = [
-    "SELECT id, user_id, status, amount FROM migrova_orders WHERE status = %s LIMIT 100",
-    "SELECT id, user_id, status, amount FROM migrova_orders WHERE user_id = %s LIMIT 50",
-    "SELECT COUNT(*) FROM migrova_orders WHERE created_at > NOW() - INTERVAL '30 days'",
-    "SELECT status, COUNT(*), AVG(amount) FROM migrova_orders GROUP BY status",
-    "SELECT id, amount, currency FROM migrova_orders WHERE id = %s",
-]
-
-WRITE_QUERIES = [
-    (
-        "INSERT INTO migrova_orders (user_id, status, metadata, amount, currency) "
-        "VALUES (%s, %s, %s, %s, %s) RETURNING id",
-        lambda: (
-            random.randint(1, 100_000),
-            random.choice(["pending", "active"]),
-            f"meta-{random.randint(1, 1000000)}",
-            round(random.uniform(1.0, 9999.99), 2),
-            random.choice(["USD", "EUR"]),
-        ),
-    ),
-    (
-        "UPDATE migrova_orders SET status = %s, updated_at = NOW() WHERE id = %s",
-        lambda: (
-            random.choice(["active", "archived", "inactive"]),
-            random.randint(1, 1_000_000),
-        ),
-    ),
-]
+    def summary(self) -> dict:
+        return {
+            "total_queries": self.total_queries,
+            "failed_queries": self.failed_queries,
+            "timeout_errors": self.timeout_errors,
+            "tps": round(self.tps, 1),
+            "p50_ms": round(self.p50_latency_ms, 2),
+            "p95_ms": round(self.p95_latency_ms, 2),
+            "p99_ms": round(self.p99_latency_ms, 2),
+            "max_ms": round(self.max_latency_ms, 2),
+            "errors": self.errors,
+        }
 
 
 class LoadGenerator:
-    """
-    Runs concurrent read/write queries against PostgreSQL.
-
-    Uses psycopg v3 async connection pool for realistic concurrency.
-    """
+    """Runs NetBox-style ipam_ipaddress traffic from a pool of async workers."""
 
     def __init__(
         self,
         database_url: str,
-        workers: int = 10,
+        workers: int = 8,
         read_ratio: float = 0.8,
-        query_timeout_ms: int = 5000,
+        query_timeout_ms: int = 1000,
+        think_time_s: float = 0.02,
     ) -> None:
         self.database_url = database_url
         self.workers = workers
         self.read_ratio = read_ratio
         self.query_timeout_ms = query_timeout_ms
+        self.think_time_s = think_time_s
         self._stats = LoadStats()
         self._running = False
-        self._pool: AsyncConnectionPool | None = None
+        self._max_id = 1_000_000
+        self._next_addr = 0
 
-    async def _init_pool(self) -> None:
-        self._pool = AsyncConnectionPool(
-            self.database_url,
-            min_size=self.workers,
-            max_size=self.workers * 2,
-            open=True,
-        )
-        await self._pool.wait()
+    def _read(self) -> tuple[str, tuple]:
+        r = random.random()
+        t = TARGET_TABLE
+        if r < 0.35:
+            return (f"SELECT id, address, status, dns_name FROM {t} WHERE id = %s",
+                    (random.randint(1, self._max_id),))
+        if r < 0.65:
+            return (f"SELECT id, address, status, dns_name FROM {t} WHERE status = %s ORDER BY id LIMIT 50",
+                    (random.choice(STATUSES),))
+        if r < 0.85:
+            n = random.randint(1, self._max_id)
+            host = f"10.{(n >> 16) & 255}.{(n >> 8) & 255}.{n & 255}"
+            return (f"SELECT id, address, status FROM {t} WHERE host(address)::inet = %s::inet", (host,))
+        return (f"SELECT id, address, status, dns_name FROM {t} WHERE vrf_id IS NULL ORDER BY id LIMIT 50", ())
 
-    async def _run_one_query(self) -> None:
-        """Execute a single random read or write query and record stats."""
-        if not self._pool:
-            return
+    def _write(self) -> tuple[str, tuple]:
+        t = TARGET_TABLE
+        if random.random() < 0.5:
+            self._next_addr += 1
+            n = self._next_addr
+            addr = f"172.{16 + ((n >> 16) & 15)}.{(n >> 8) & 255}.{n & 255}/12"
+            return (
+                f"INSERT INTO {t} (created, last_updated, custom_field_data, address, status, role, "
+                f"dns_name, description, comments) VALUES (NOW(), NOW(), '{{}}', %s, %s, '', %s, '', '')",
+                (addr, random.choice(STATUSES), f"load-{n}.example.net"),
+            )
+        return (f"UPDATE {t} SET status = %s, last_updated = NOW() WHERE id = %s",
+                (random.choice(STATUSES), random.randint(1, HOT_ROW_MAX)))
 
-        is_read = random.random() < self.read_ratio
+    async def _one(self, pool: AsyncConnectionPool) -> None:
+        sql, params = self._read() if random.random() < self.read_ratio else self._write()
         t0 = time.perf_counter()
-
         try:
-            async with self._pool.connection() as conn:
-                # Set a per-query timeout to avoid hanging during locks
-                await conn.execute(
-                    f"SET statement_timeout = '{self.query_timeout_ms}ms'"
-                )
-
-                if is_read:
-                    query_tmpl = random.choice(READ_QUERIES)
-                    # Build a param appropriate to the query
-                    if "%s" in query_tmpl:
-                        if "status = %s" in query_tmpl:
-                            params = (random.choice(["active", "pending", "archived"]),)
-                        elif "user_id = %s" in query_tmpl:
-                            params = (random.randint(1, 100_000),)
-                        elif "id = %s" in query_tmpl:
-                            params = (random.randint(1, 1_000_000),)
-                        else:
-                            params = ()
-                    else:
-                        params = ()
-                    await conn.execute(query_tmpl, params)
-                else:
-                    query_tmpl, param_fn = random.choice(WRITE_QUERIES)
-                    params = param_fn()
-                    await conn.execute(query_tmpl, params)
-                    await conn.commit()
-
-            latency_ms = (time.perf_counter() - t0) * 1000
+            async with pool.connection() as conn:
+                await conn.execute(sql, params)
             self._stats.successful_queries += 1
-            self._stats.latencies_ms.append(latency_ms)
-
-        except psycopg.errors.LockNotAvailable:
-            self._stats.lock_timeout_errors += 1
-            self._stats.failed_queries += 1
-            self._stats.errors.append("lock_not_available")
+            self._stats.latencies_ms.append((time.perf_counter() - t0) * 1000)
         except psycopg.errors.QueryCanceled:
+            self._fail("statement_timeout (blocked past SLO)")
             self._stats.timeout_errors += 1
-            self._stats.failed_queries += 1
-            self._stats.errors.append("query_canceled_timeout")
-        except psycopg.OperationalError as exc:
-            self._stats.failed_queries += 1
-            self._stats.errors.append(f"operational_error: {str(exc)[:80]}")
+        except psycopg.errors.LockNotAvailable:
+            self._fail("lock_not_available")
+            self._stats.lock_timeout_errors += 1
         except Exception as exc:
-            self._stats.failed_queries += 1
-            self._stats.errors.append(f"error: {str(exc)[:80]}")
+            self._fail(f"{type(exc).__name__}: {str(exc).splitlines()[0][:100]}")
         finally:
             self._stats.total_queries += 1
 
-    async def _worker(self, duration_seconds: float) -> None:
-        """Single worker loop running queries for duration_seconds."""
-        end_time = time.perf_counter() + duration_seconds
-        while self._running and time.perf_counter() < end_time:
-            await self._run_one_query()
-            # Small sleep to avoid hammering the pool
-            await asyncio.sleep(0.01)
+    def _fail(self, key: str) -> None:
+        self._stats.failed_queries += 1
+        self._stats.errors[key] = self._stats.errors.get(key, 0) + 1
 
-    async def run_for(
-        self,
-        duration_seconds: float = 60.0,
-        on_tick: Callable[[LoadStats], None] | None = None,
-    ) -> LoadStats:
-        """
-        Run concurrent load for a fixed duration.
+    async def _worker(self, pool: AsyncConnectionPool) -> None:
+        while self._running:
+            await self._one(pool)
+            await asyncio.sleep(self.think_time_s)
 
-        Returns collected stats.
-        """
+    async def run_alongside(self, migration_coro, pre_load_duration: float = 3.0,
+                            post_load_duration: float = 3.0):
+        """Run traffic before, during, and after migration_coro. Returns (stats, migration_result)."""
+        async with await psycopg.AsyncConnection.connect(self.database_url, autocommit=True) as c:
+            self._max_id = (await (await c.execute(f"SELECT max(id) FROM {TARGET_TABLE}")).fetchone())[0] or 1
+
+        pool = AsyncConnectionPool(
+            self.database_url,
+            min_size=self.workers,
+            max_size=self.workers,
+            kwargs={"autocommit": True, "options": f"-c statement_timeout={self.query_timeout_ms}"},
+            open=False,
+        )
+        await pool.open(wait=True)
         self._stats = LoadStats(start_time=time.perf_counter())
         self._running = True
-
-        await self._init_pool()
-
+        tasks = [asyncio.create_task(self._worker(pool)) for _ in range(self.workers)]
         try:
-            workers = [
-                asyncio.create_task(self._worker(duration_seconds))
-                for _ in range(self.workers)
-            ]
-
-            # Optional tick callback (e.g., for live monitoring)
-            if on_tick:
-                tick_end = time.perf_counter() + duration_seconds
-                while time.perf_counter() < tick_end and self._running:
-                    await asyncio.sleep(1.0)
-                    on_tick(self._stats)
-
-            await asyncio.gather(*workers, return_exceptions=True)
-        finally:
-            self._running = False
-            self._stats.end_time = time.perf_counter()
-            if self._pool:
-                await self._pool.close()
-
-        return self._stats
-
-    async def run_alongside(
-        self,
-        migration_coro,
-        pre_load_duration: float = 5.0,
-        post_load_duration: float = 5.0,
-    ) -> tuple[LoadStats, any]:
-        """
-        Run load before, during, and after a migration coroutine.
-
-        Returns (load_stats, migration_result).
-        """
-        self._stats = LoadStats(start_time=time.perf_counter())
-        self._running = True
-
-        await self._init_pool()
-
-        try:
-            # Start load workers
-            workers = [
-                asyncio.create_task(
-                    self._worker(pre_load_duration + post_load_duration + 300)  # large upper bound
-                )
-                for _ in range(self.workers)
-            ]
-
-            # Warm-up period
             await asyncio.sleep(pre_load_duration)
-
-            # Run migration
-            migration_result = await migration_coro
-
-            # Cool-down period
+            result = await migration_coro
             await asyncio.sleep(post_load_duration)
-
-            # Stop workers
-            self._running = False
-            for w in workers:
-                w.cancel()
-            await asyncio.gather(*workers, return_exceptions=True)
-
         finally:
             self._running = False
+            await asyncio.gather(*tasks, return_exceptions=True)
             self._stats.end_time = time.perf_counter()
-            if self._pool:
-                await self._pool.close()
-
-        return self._stats, migration_result
-
-    def stop(self) -> None:
-        """Signal the load generator to stop."""
-        self._running = False
+            await pool.close()
+        return self._stats, result
 
     @property
     def stats(self) -> LoadStats:

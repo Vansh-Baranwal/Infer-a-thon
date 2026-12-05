@@ -1,0 +1,140 @@
+[
+  {
+    "trial": "naive",
+    "statements": [
+      {
+        "sql": "ALTER TABLE ipam_ipaddress ADD CONSTRAINT ipam_ipaddress_status_valid CHECK (status IN ('active', 'reserved', 'deprecated', 'dhcp', 'slaac'))",
+        "lock_mode": "AccessExclusiveLock",
+        "ms": 142.0,
+        "retries": 0,
+        "ok": true,
+        "error": null
+      },
+      {
+        "sql": "CREATE INDEX ipam_ipaddress_vrf_status ON ipam_ipaddress (vrf_id, status)",
+        "lock_mode": "ShareLock",
+        "ms": 1006.4,
+        "retries": 0,
+        "ok": true,
+        "error": null
+      }
+    ],
+    "migration_ok": true,
+    "load": {
+      "total_queries": 2297,
+      "failed_queries": 0,
+      "timeout_errors": 0,
+      "tps": 249.4,
+      "p50_ms": 0.93,
+      "p95_ms": 1.82,
+      "p99_ms": 7.48,
+      "max_ms": 988.05,
+      "errors": {}
+    },
+    "lock_monitor": {
+      "samples": 345,
+      "max_access_exclusive_held_ms_sampled": 115.82,
+      "blocked_lock_requests": 17,
+      "max_lock_wait_ms": 973.62,
+      "top_events": [
+        {
+          "timestamp": "2026-12-05T05:46:50.135000Z",
+          "pid": 27436,
+          "lock_type": "held:ShareLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 973.76,
+          "query_snippet": "CREATE INDEX ipam_ipaddress_vrf_status ON ipam_ipaddress (vrf_id, status)",
+          "is_blocking": true
+        },
+        {
+          "timestamp": "2026-12-05T05:46:50.135000Z",
+          "pid": 22860,
+          "lock_type": "waiting:RowExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 973.62,
+          "query_snippet": "UPDATE ipam_ipaddress SET status = $1, last_updated = NOW() WHERE id = $2",
+          "is_blocking": false
+        },
+        {
+          "timestamp": "2026-12-05T05:46:50.135000Z",
+          "pid": 10872,
+          "lock_type": "waiting:RowExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 950.37,
+          "query_snippet": "UPDATE ipam_ipaddress SET status = $1, last_updated = NOW() WHERE id = $2",
+          "is_blocking": false
+        },
+        {
+          "timestamp": "2026-12-05T05:46:50.135000Z",
+          "pid": 28588,
+          "lock_type": "waiting:RowExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 928.79,
+          "query_snippet": "INSERT INTO ipam_ipaddress (created, last_updated, custom_field_data, address, status, role, dns_name, description, comments) VALUES (NOW(), NOW(), '{}', $1, $2, '', $3, '', '')",
+          "is_blocking": false
+        },
+        {
+          "timestamp": "2026-12-05T05:46:50.135000Z",
+          "pid": 24956,
+          "lock_type": "waiting:RowExclusiveLock",
+          "relation": "ipam_ipaddress",
+          "wait_duration_ms": 894.48,
+          "query_snippet": "INSERT INTO ipam_ipaddress (created, last_updated, custom_field_data, address, status, role, dns_name, description, comments) VALUES (NOW(), NOW(), '{}', $1, $2, '', $3, '', '')",
+          "is_blocking": false
+        }
+      ]
+    },
+    "max_access_exclusive_ms_client": 142.0,
+    "max_write_blocking_ms_client": 1006.4
+  },
+  {
+    "trial": "safe",
+    "statements": [
+      {
+        "sql": "ALTER TABLE ipam_ipaddress ADD CONSTRAINT ipam_ipaddress_status_valid CHECK (status IN ('active', 'reserved', 'deprecated', 'dhcp', 'slaac')) NOT VALID",
+        "lock_mode": "AccessExclusiveLock",
+        "ms": 10.3,
+        "retries": 0,
+        "ok": true,
+        "error": null
+      },
+      {
+        "sql": "ALTER TABLE ipam_ipaddress VALIDATE CONSTRAINT ipam_ipaddress_status_valid",
+        "lock_mode": "ShareUpdateExclusiveLock",
+        "ms": 130.2,
+        "retries": 0,
+        "ok": true,
+        "error": null
+      },
+      {
+        "sql": "CREATE INDEX CONCURRENTLY ipam_ipaddress_vrf_status ON ipam_ipaddress (vrf_id, status)",
+        "lock_mode": "ShareUpdateExclusiveLock",
+        "ms": 797.5,
+        "retries": 0,
+        "ok": true,
+        "error": null
+      }
+    ],
+    "migration_ok": true,
+    "load": {
+      "total_queries": 2584,
+      "failed_queries": 0,
+      "timeout_errors": 0,
+      "tps": 286.9,
+      "p50_ms": 1.05,
+      "p95_ms": 1.87,
+      "p99_ms": 3.74,
+      "max_ms": 13.9,
+      "errors": {}
+    },
+    "lock_monitor": {
+      "samples": 351,
+      "max_access_exclusive_held_ms_sampled": 0.0,
+      "blocked_lock_requests": 0,
+      "max_lock_wait_ms": 0.0,
+      "top_events": []
+    },
+    "max_access_exclusive_ms_client": 10.3,
+    "max_write_blocking_ms_client": 10.3
+  }
+]

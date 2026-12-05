@@ -176,9 +176,13 @@ class LockTelemetry(BaseModel):
     blocked_queries: int = 0
     lock_timeout_events: int = 0
     lock_events: list[LockEvent] = Field(default_factory=list)
+    max_wait_ms: float = 0.0                      # longest observed lock wait by any session
+    samples: int = 0                              # pg_locks polls taken
+    max_ae_statement_ms: float = 0.0              # client-timed ACCESS EXCLUSIVE statements
     concurrent_query_failures: int = 0
     p95_query_latency_ms: float | None = None
     p99_query_latency_ms: float | None = None
+    load_summary: dict[str, Any] = Field(default_factory=dict)
 
 
 # =============================================================================
