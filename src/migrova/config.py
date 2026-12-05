@@ -112,13 +112,10 @@ class Settings(BaseSettings):
 
     @property
     def litellm_model(self) -> str:
-        """Return litellm-compatible model string."""
-        provider_prefix = {
-            "anthropic": "",        # litellm uses model name directly for anthropic
-            "openai": "",           # same for openai
-            "google": "gemini/",
-        }
-        return f"{provider_prefix.get(self.llm_provider, '')}{self.llm_model}"
+        """Return a litellm model string, adding the gemini/ prefix only if missing."""
+        if self.llm_provider == "google" and not self.llm_model.startswith("gemini/"):
+            return f"gemini/{self.llm_model}"
+        return self.llm_model
 
     @field_validator("sie_confidence_threshold")
     @classmethod

@@ -33,7 +33,7 @@ Each phase transition is logged to `logs/audit_log.jsonl`. The agent never advan
 ### Component Map
 
 ```
-src/Migr-Ova/
+src/migrova/
 ├── cli.py                    Typer CLI — user-facing commands
 ├── config.py                 Pydantic Settings + YAML loaders
 ├── models.py                 50+ typed Pydantic v2 schemas
@@ -225,10 +225,10 @@ docker compose up -d
 
 # 4. Set up target repo + seed 1M rows
 bash scripts/setup_target_repo.sh
-Migr-Ova seed
+migrova seed
 
 # 5. Index the codebase
-Migr-Ova index
+migrova index
 
 # 6. Run all demos
 python scripts/run_demo.py --case all

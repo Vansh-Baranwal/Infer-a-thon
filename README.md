@@ -29,8 +29,8 @@
 
 ```bash
 # 1. Clone and install
-git clone https://github.com/your-org/Migr-Ova
-cd Migr-Ova
+git clone https://github.com/your-org/migrova
+cd migrova
 pip install -e ".[dev]"
 
 # 2. Start PostgreSQL 16 + (optional) local Qdrant
@@ -44,7 +44,7 @@ cp .env.example .env
 bash scripts/setup_target_repo.sh
 
 # 5. Index the codebase with SIE embeddings
-Migr-Ova index --repo .workspace/target_repo
+migrova index --repo .workspace/target_repo
 
 # 6. Run all 5 demo cases
 python scripts/run_demo.py --case all
@@ -89,7 +89,7 @@ LLM_PROVIDER=anthropic                     # or openai
 LLM_MODEL=claude-3-5-sonnet-20241022       # or gpt-4o
 
 # PostgreSQL
-DATABASE_URL=postgresql://Migr-Ova:Migr-Ova@localhost:5432/Migr-Ova
+DATABASE_URL=postgresql://migrova:migrova@localhost:5432/migrova
 
 # Optional Qdrant (defaults to in-memory)
 QDRANT_URL=http://localhost:6333
@@ -178,7 +178,7 @@ Migr-Ova uses SIE for six distinct operational tasks:
 | `decide` | Confidence gating — abstain if below threshold |
 | `guard` | Semantic safety check on every generated SQL/patch/command |
 
-All SIE calls are wrapped in `src/Migr-Ova/sie/client.py` with built-in latency tracking, call counting, and graceful error handling.
+All SIE calls are wrapped in `src/migrova/sie/client.py` with built-in latency tracking, call counting, and graceful error handling.
 
 ---
 
@@ -199,12 +199,12 @@ All SIE calls are wrapped in `src/Migr-Ova/sie/client.py` with built-in latency 
 ## CLI Reference
 
 ```bash
-Migr-Ova index --repo PATH          # Index a codebase into the vector store
-Migr-Ova migrate --request TEXT     # Run the full migration agent
-Migr-Ova demo --case N              # Run a specific demo case
-Migr-Ova benchmark                  # Run the SIE ablation benchmark
-Migr-Ova audit --tail N             # Show last N audit log entries
-Migr-Ova serve                      # Start the MCP server
+migrova index --repo PATH          # Index a codebase into the vector store
+migrova migrate --request TEXT     # Run the full migration agent
+migrova demo --case N              # Run a specific demo case
+migrova benchmark                  # Run the SIE ablation benchmark
+migrova audit --tail N             # Show last N audit log entries
+migrova serve                      # Start the MCP server
 ```
 
 ---

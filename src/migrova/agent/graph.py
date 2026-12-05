@@ -50,7 +50,7 @@ def _build_migration_sql(state: AgentState) -> str:
     return "\n".join(sql_parts)
 
 
-class Migr-OvaAgent:
+class MigrovaAgent:
     """
     Main Migr-Ova agent.
 
@@ -331,7 +331,7 @@ class Migr-OvaAgent:
             state.human_approved = True
             # Apply code patches and commit
             if state.migration_plan and state.migration_plan.code_patches:
-                branch_name = f"Migr-Ova/{self.session_id}/{state.request.target_table}"
+                branch_name = f"migrova/{self.session_id}/{state.request.target_table}"
                 try:
                     self.patcher.create_branch(branch_name)
                     await self.patcher.apply_patches(state.migration_plan.code_patches)

@@ -2,13 +2,13 @@
 Migr-Ova CLI — Typer + Rich terminal interface.
 
 Commands:
-  Migr-Ova index       -- Index a codebase with SIE embeddings
-  Migr-Ova migrate     -- Run the full migration agent
-  Migr-Ova demo        -- Run a demo case (1-5)
-  Migr-Ova benchmark   -- Run SIE ablation benchmark
-  Migr-Ova audit       -- Show audit log entries
-  Migr-Ova serve       -- Start the MCP server
-  Migr-Ova seed        -- Seed the test database
+  migrova index       -- Index a codebase with SIE embeddings
+  migrova migrate     -- Run the full migration agent
+  migrova demo        -- Run a demo case (1-5)
+  migrova benchmark   -- Run SIE ablation benchmark
+  migrova audit       -- Show audit log entries
+  migrova serve       -- Start the MCP server
+  migrova seed        -- Seed the test database
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def migrate(
     """Run the full Migr-Ova migration agent for a schema change."""
     from .config import get_settings
     from .models import SchemaChangeRequest
-    from .agent.graph import Migr-OvaAgent
+    from .agent.graph import MigrovaAgent
 
     col_list = [c.strip() for c in columns.split(",")] if columns else []
 
@@ -100,7 +100,7 @@ def migrate(
         naive_sql_hint=naive_sql,
     )
 
-    agent = Migr-OvaAgent(
+    agent = MigrovaAgent(
         no_sie=no_sie,
         non_interactive=non_interactive,
         auto_approve=auto_approve,
@@ -231,24 +231,19 @@ def serve():
 
 @app.command()
 def seed(
-    orders: int = typer.Option(1_000_000, "--orders", help="Number of orders to seed"),
-    users: int = typer.Option(100_000, "--users", help="Number of users to seed"),
+    rows: int = typer.Option(1_000_000, "--rows", help="Target row count for NetBox's ipam_ipaddress"),
 ):
-    """Seed the test database with synthetic data (1M+ rows via COPY)."""
+    """Seed NetBox's real ipam_ipaddress table to --rows rows using COPY."""
     from .config import get_settings
-    from .db.seeder import DatabaseSeeder
+    from .db.seeder import TARGET_TABLE, DatabaseSeeder
 
-    settings = get_settings()
-    seeder = DatabaseSeeder(settings.database_url)
-
-    console.print(f"[cyan]Seeding {orders:,} orders, {users:,} users...[/]")
-    result = seeder.seed_all(orders=orders, users=users)
-    console.print(f"[bold green]✓ Seeded: {result}[/]")
-
-    # Verify
-    actual = seeder.verify_row_count("migrova_orders")
-    color = "green" if actual >= orders else "red"
-    console.print(f"[{color}]Verified: {actual:,} rows in migrova_orders[/]")
+    seeder = DatabaseSeeder(get_settings().database_url)
+    result = seeder.seed(total_rows=rows)
+    actual = seeder.verify_row_count()
+    color = "green" if actual >= rows else "red"
+    console.print(f"[{color}]Verified: {actual:,} rows in {TARGET_TABLE}[/]  {result}")
+    if actual < rows:
+        raise typer.Exit(1)
 
 
 if __name__ == "__main__":

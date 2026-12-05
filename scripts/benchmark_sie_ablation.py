@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from migrova.config import get_settings
 from migrova.models import SchemaChangeRequest
-from migrova.agent.graph import Migr-OvaAgent
+from migrova.agent.graph import MigrovaAgent
 
 console = Console()
 app = typer.Typer()
@@ -75,7 +75,7 @@ BENCHMARK_CASES = [
 
 async def run_single_benchmark(request: SchemaChangeRequest, with_sie: bool) -> dict[str, Any]:
     """Run one migration benchmark and return metrics."""
-    agent = Migr-OvaAgent(
+    agent = MigrovaAgent(
         no_sie=not with_sie,
         non_interactive=True,
         auto_approve=True,

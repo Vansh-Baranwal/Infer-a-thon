@@ -64,7 +64,7 @@ class CodePatcher:
         status = self._git("status", "--porcelain", check=False)
         if status.stdout.strip():
             console.print("[yellow]Working directory has uncommitted changes — stashing before branch creation[/]")
-            self._git("stash", "push", "-m", "Migr-Ova-pre-branch-stash")
+            self._git("stash", "push", "-m", "migrova-pre-branch-stash")
 
         # Create branch
         try:

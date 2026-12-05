@@ -58,7 +58,7 @@ dev = [
 ]
 
 [project.scripts]
-Migr-Ova = "migrova.cli:app"
+migrova = "migrova.cli:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/migrova"]

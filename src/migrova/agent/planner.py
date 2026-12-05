@@ -134,6 +134,8 @@ class MigrationPlanner:
         self.no_sie = no_sie
         self.session_id = session_id
         self._llm_tokens_used = 0
+        self._llm_input_tokens = 0
+        self._llm_output_tokens = 0
 
     async def plan(
         self,
@@ -233,22 +235,21 @@ class MigrationPlanner:
             import litellm
             litellm.set_verbose = False
 
-            # Set the API key for the configured provider
-            if settings.llm_provider == "anthropic":
-                litellm.anthropic_key = settings.effective_llm_api_key
-            elif settings.llm_provider == "openai":
-                litellm.openai_key = settings.effective_llm_api_key
-
             response = await litellm.acompletion(
                 model=settings.litellm_model,
+                api_key=settings.effective_llm_api_key,
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
                 ],
-                max_tokens=4096,
+                max_tokens=8192,
                 temperature=0.1,
+                response_format={"type": "json_object"},
             )
-            self._llm_tokens_used += response.usage.total_tokens if response.usage else 0
+            if response.usage:
+                self._llm_input_tokens += response.usage.prompt_tokens or 0
+                self._llm_output_tokens += response.usage.completion_tokens or 0
+                self._llm_tokens_used += response.usage.total_tokens or 0
             return response.choices[0].message.content or ""
         except ImportError:
             raise RuntimeError("litellm not installed. Run: pip install litellm")

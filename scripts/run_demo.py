@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from migrova.config import get_settings
 from migrova.models import SchemaChangeRequest
-from migrova.agent.graph import Migr-OvaAgent
+from migrova.agent.graph import MigrovaAgent
 
 console = Console()
 
@@ -148,7 +148,7 @@ async def run_case(case_num: int, no_sie: bool = False) -> dict:
         return await _run_case_5_abstention(request, case)
     else:
         # Standard migration cases
-        agent = Migr-OvaAgent(
+        agent = MigrovaAgent(
             no_sie=no_sie,
             non_interactive=True,
             auto_approve=True,  # Auto-approve in demo mode
@@ -237,7 +237,7 @@ async def _run_case_5_abstention(request: SchemaChangeRequest, case: dict) -> di
     os.environ["SIE_CONFIDENCE_THRESHOLD"] = "0.95"  # Very high — almost guaranteed to abstain
 
     try:
-        agent = Migr-OvaAgent(
+        agent = MigrovaAgent(
             non_interactive=True,
             auto_approve=False,
         )
@@ -285,7 +285,7 @@ def main(
     no_sie: bool = typer.Option(False, "--no-sie", help="Ablation mode: disable SIE"),
     output: str = typer.Option(None, "--output", "-o", help="Save results to JSON file"),
 ):
-    """Run Migr-Ova demo cases against the live database."""
+    """Run migrova demo cases against the live database."""
     if case == "all":
         cases_to_run = [1, 2, 3, 4, 5]
     else:

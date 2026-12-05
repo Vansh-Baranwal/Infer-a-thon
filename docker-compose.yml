@@ -3,15 +3,15 @@ version: "3.9"
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: Migr-Ova_postgres
+    container_name: migrova_postgres
     environment:
-      POSTGRES_USER: Migr-Ova
-      POSTGRES_PASSWORD: Migr-Ova
-      POSTGRES_DB: Migr-Ova
+      POSTGRES_USER: migrova
+      POSTGRES_PASSWORD: migrova
+      POSTGRES_DB: migrova
     ports:
       - "5432:5432"
     volumes:
-      - Migr-Ova_pgdata:/var/lib/postgresql/data
+      - migrova_pgdata:/var/lib/postgresql/data
       - ./scripts/pg_init.sql:/docker-entrypoint-initdb.d/01_init.sql
     command: >
       postgres
@@ -28,22 +28,22 @@ services:
         -c effective_cache_size=1GB
         -c log_min_duration_statement=100
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U Migr-Ova -d Migr-Ova"]
+      test: ["CMD-SHELL", "pg_isready -U migrova -d migrova"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   qdrant:
     image: qdrant/qdrant:latest
-    container_name: Migr-Ova_qdrant
+    container_name: migrova_qdrant
     ports:
       - "6333:6333"
       - "6334:6334"
     volumes:
-      - Migr-Ova_qdrant_data:/qdrant/storage
+      - migrova_qdrant_data:/qdrant/storage
     environment:
       QDRANT__SERVICE__GRPC_PORT: 6334
 
 volumes:
-  Migr-Ova_pgdata:
-  Migr-Ova_qdrant_data:
+  migrova_pgdata:
+  migrova_qdrant_data:

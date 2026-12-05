@@ -5,7 +5,7 @@ Cross-platform setup script for Migr-Ova target repository.
 Steps:
 1. Clone pinned NetBox v3.7.4 into .workspace/target_repo
 2. Count actual Python + SQL LOC (proves >50k without cloc)
-3. Create Migr-Ova demo tables in live PostgreSQL
+3. Create migrova demo tables in live PostgreSQL
 4. Record pinned commit SHA for reproducibility
 """
 
@@ -103,7 +103,7 @@ def count_loc() -> int:
 
 
 def setup_database() -> None:
-    """Create Migr-Ova demo tables in live PostgreSQL."""
+    """Create migrova demo tables in live PostgreSQL."""
     step(3, f"Setting up demo tables in {DATABASE_URL[:50]}...")
     import psycopg2
 
