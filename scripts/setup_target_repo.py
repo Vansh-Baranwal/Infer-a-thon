@@ -1,195 +1,129 @@
 #!/usr/bin/env python3
 """
-Cross-platform setup script for Migr-Ova target repository.
+Cross-platform setup of the target repository (NetBox v3.7.4) and its live schema.
 
-Steps:
-1. Clone pinned NetBox v3.7.4 into .workspace/target_repo
-2. Count actual Python + SQL LOC (proves >50k without cloc)
-3. Create migrova demo tables in live PostgreSQL
-4. Record pinned commit SHA for reproducibility
+  1. Clone the pinned tag into .workspace/target_repo (skipped if present) and record the SHA
+  2. Count Python + SQL lines in pure Python (no cloc/tokei needed); fail if < 50,000
+  3. Create .workspace/netbox_venv and install scripts/netbox_requirements.txt
+  4. Write NetBox's configuration.py from scripts/netbox_configuration.py
+  5. Run NetBox's own Django migrations against DATABASE_URL (needs PostgreSQL and Redis running)
+  6. Save the sandbox schema baseline used to reset between runs
+
+    python scripts/setup_target_repo.py
+Then: python -m migrova.cli seed --rows 1000000 && python -m migrova.cli index
 """
 
 from __future__ import annotations
+
 import os
-import sys
+import secrets
+import shutil
 import subprocess
-import ast
+import sys
+import venv
 from pathlib import Path
 
-# Ensure we can import migrova
-PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
-from dotenv import load_dotenv
-load_dotenv(PROJECT_ROOT / ".env")
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(ROOT / ".env")
 
 REPO_URL = os.environ.get("TARGET_REPO_URL", "https://github.com/netbox-community/netbox.git")
-REPO_COMMIT = os.environ.get("TARGET_REPO_COMMIT", "v3.7.4")
-TARGET_DIR = PROJECT_ROOT / ".workspace" / "target_repo"
+REPO_TAG = os.environ.get("TARGET_REPO_COMMIT", "v3.7.4")
+TARGET = ROOT / os.environ.get("TARGET_REPO_PATH", ".workspace/target_repo")
+VENV = ROOT / ".workspace" / "netbox_venv"
+PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 MIN_LOC = 50_000
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://migrova:migrova@localhost:5432/migrova")
 
 
 def step(n: int, msg: str) -> None:
-    print(f"\n[{n}/4] {msg}")
-    print("-" * 60)
+    print(f"\n[{n}/6] {msg}")
 
 
-def clone_repo() -> str:
-    """Clone or update the target repo. Returns actual HEAD SHA."""
-    step(1, f"Cloning {REPO_URL} @ {REPO_COMMIT}")
-    TARGET_DIR.parent.mkdir(parents=True, exist_ok=True)
+def sh(*cmd: str, cwd: Path | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
+    r = subprocess.run(list(cmd), cwd=cwd, env=env, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"command failed: {' '.join(cmd)}\n{(r.stdout + r.stderr)[-2000:]}")
+    return r
 
-    if (TARGET_DIR / ".git").exists():
-        print(f"  Repo already exists at {TARGET_DIR}")
-        result = subprocess.run(
-            ["git", "-C", str(TARGET_DIR), "rev-parse", "HEAD"],
-            capture_output=True, text=True
-        )
-        sha = result.stdout.strip()
-        print(f"  Current HEAD: {sha}")
-        return sha
 
-    print(f"  Cloning (depth=1) into {TARGET_DIR} ...")
-    result = subprocess.run(
-        ["git", "clone", "--depth=1", f"--branch={REPO_COMMIT}", REPO_URL, str(TARGET_DIR)],
-        capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        print(f"  ERROR: {result.stderr[:500]}")
-        sys.exit(1)
-
-    result = subprocess.run(
-        ["git", "-C", str(TARGET_DIR), "rev-parse", "HEAD"],
-        capture_output=True, text=True
-    )
-    sha = result.stdout.strip()
-    print(f"  Cloned successfully. HEAD: {sha}")
+def clone() -> str:
+    step(1, f"clone {REPO_URL} @ {REPO_TAG}")
+    if not (TARGET / ".git").exists():
+        TARGET.parent.mkdir(parents=True, exist_ok=True)
+        sh("git", "clone", "-q", "--depth=1", f"--branch={REPO_TAG}", REPO_URL, str(TARGET))
+    sha = sh("git", "-C", str(TARGET), "rev-parse", "HEAD").stdout.strip()
+    (ROOT / ".workspace" / "target_repo_sha.txt").write_text(f"{REPO_URL}\n{REPO_TAG}\n{sha}\n")
+    print(f"  HEAD {sha}")
     return sha
 
 
 def count_loc() -> int:
-    """Count Python + SQL lines of code using pure Python (no cloc needed)."""
-    step(2, "Counting lines of code (Python + SQL)")
-    total = 0
-    py_files = sql_files = 0
-    skip_dirs = {".git", "__pycache__", ".tox", "node_modules", "migrations", "static"}
-
-    for dirpath, dirnames, filenames in os.walk(TARGET_DIR):
-        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
-        for fname in filenames:
-            if fname.endswith((".py", ".sql")):
-                fpath = Path(dirpath) / fname
-                try:
-                    lines = fpath.read_text(encoding="utf-8", errors="ignore").count("\n")
-                    total += lines
-                    if fname.endswith(".py"):
-                        py_files += 1
-                    else:
-                        sql_files += 1
-                except OSError:
-                    pass
-
-    print(f"  Python files: {py_files:,}")
-    print(f"  SQL files:    {sql_files:,}")
-    print(f"  Total LOC:    {total:,}")
-
-    if total < MIN_LOC:
-        print(f"  ERROR: Only {total:,} LOC found, need >= {MIN_LOC:,}")
-        sys.exit(1)
-
-    print(f"  ✓ LOC verification passed: {total:,} >= {MIN_LOC:,}")
-    return total
+    step(2, "count Python + SQL lines")
+    files = lines = 0
+    for d, dirs, names in os.walk(TARGET):
+        dirs[:] = [x for x in dirs if x not in {".git", "node_modules", "static"}]
+        for n in names:
+            if n.endswith((".py", ".sql")):
+                files += 1
+                lines += (Path(d) / n).read_text(encoding="utf-8", errors="ignore").count("\n")
+    print(f"  {files:,} files, {lines:,} lines")
+    if lines < MIN_LOC:
+        sys.exit(f"  only {lines:,} lines; need {MIN_LOC:,}")
+    return lines
 
 
-def setup_database() -> None:
-    """Create migrova demo tables in live PostgreSQL."""
-    step(3, f"Setting up demo tables in {DATABASE_URL[:50]}...")
-    import psycopg2
-
-    DDL = """
-CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-
--- Demo orders table (used in Cases 1-4)
-CREATE TABLE IF NOT EXISTS migrova_orders (
-    id          BIGSERIAL PRIMARY KEY,
-    user_id     BIGINT      NOT NULL,
-    status      VARCHAR(20) NOT NULL DEFAULT 'pending',
-    metadata    TEXT,
-    amount      NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
-    currency    CHAR(3)     NOT NULL DEFAULT 'USD',
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS migrova_users (
-    id          BIGSERIAL PRIMARY KEY,
-    email       VARCHAR(255) NOT NULL,
-    name        VARCHAR(255) NOT NULL,
-    status      VARCHAR(20) NOT NULL DEFAULT 'active',
-    metadata    JSONB,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
--- Basic indexes
-CREATE INDEX IF NOT EXISTS idx_migrova_orders_user_id   ON migrova_orders(user_id);
-CREATE INDEX IF NOT EXISTS idx_migrova_orders_status    ON migrova_orders(status);
-CREATE INDEX IF NOT EXISTS idx_migrova_orders_created   ON migrova_orders(created_at);
-"""
-    try:
-        conn = psycopg2.connect(DATABASE_URL)
-        conn.autocommit = True
-        cur = conn.cursor()
-        # Execute statement by statement
-        for stmt in [s.strip() for s in DDL.split(";") if s.strip()]:
-            try:
-                cur.execute(stmt)
-            except psycopg2.errors.DuplicateObject:
-                pass
-            except Exception as e:
-                print(f"  WARNING: {e} (continuing)")
-        # Verify
-        cur.execute("SELECT COUNT(*) FROM migrova_orders")
-        count = cur.fetchone()[0]
-        print(f"  ✓ migrova_orders: {count:,} rows (ready for seeding)")
-        cur.execute("SELECT extname FROM pg_extension WHERE extname='pg_stat_statements'")
-        ext = cur.fetchone()
-        print(f"  ✓ pg_stat_statements: {ext[0] if ext else 'NOT FOUND'}")
-        conn.close()
-    except Exception as e:
-        print(f"  ERROR connecting to DB: {e}")
-        sys.exit(1)
+def install_venv() -> None:
+    step(3, f"NetBox venv at {VENV}")
+    if not PY.exists():
+        venv.create(VENV, with_pip=True)
+    sh(str(PY), "-m", "pip", "install", "-q", "-r", str(ROOT / "scripts" / "netbox_requirements.txt"))
+    print("  requirements installed")
 
 
-def save_sha(sha: str) -> None:
-    """Record pinned commit SHA for reproducibility."""
-    step(4, "Recording pinned commit SHA")
-    sha_file = PROJECT_ROOT / ".workspace" / "target_repo_sha.txt"
-    sha_file.write_text(f"{sha}\n{REPO_COMMIT}\n{REPO_URL}\n")
-    print(f"  Saved to {sha_file}")
-    print(f"  SHA: {sha}")
-    print(f"  Tag: {REPO_COMMIT}")
+def write_config() -> dict:
+    step(4, "NetBox configuration.py")
+    shutil.copy(ROOT / "scripts" / "netbox_configuration.py", TARGET / "netbox" / "netbox" / "configuration.py")
+    env = dict(os.environ)
+    if len(env.get("NETBOX_SECRET_KEY", "")) < 50:
+        key = secrets.token_urlsafe(60)
+        with open(ROOT / ".env", "a", encoding="utf-8") as f:
+            f.write(f"\nNETBOX_SECRET_KEY={key}\n")
+        env["NETBOX_SECRET_KEY"] = key
+        print("  generated NETBOX_SECRET_KEY into .env")
+    return env
+
+
+def migrate(env: dict) -> None:
+    step(5, "NetBox migrations (manage.py migrate)")
+    sh(str(PY), "manage.py", "migrate", "--no-input", cwd=TARGET / "netbox", env=env)
+    out = sh(str(PY), "manage.py", "showmigrations", cwd=TARGET / "netbox", env=env).stdout
+    print(f"  applied {out.count('[X]')}, unapplied {out.count('[ ]')}")
+
+
+def baseline() -> None:
+    step(6, "sandbox schema baseline")
+    from migrova.config import get_settings
+    from migrova.db import sandbox
+    from migrova.db.seeder import TARGET_TABLE
+
+    snap = sandbox.save_baseline(get_settings().database_url, TARGET_TABLE)
+    print(f"  {TARGET_TABLE}: {len(snap['columns'])} columns, {len(snap['indexes'])} indexes "
+          f"-> {sandbox.BASELINE_PATH}")
 
 
 def main() -> None:
-    print("=" * 60)
-    print("Migr-Ova: Target Repository Setup")
-    print("=" * 60)
-    sha = clone_repo()
+    sha = clone()
     loc = count_loc()
-    setup_database()
-    save_sha(sha)
-    print("\n" + "=" * 60)
-    print("✓ Setup complete!")
-    print(f"  Repo:    {TARGET_DIR}")
-    print(f"  LOC:     {loc:,}")
-    print(f"  SHA:     {sha}")
-    print(f"  DB:      {DATABASE_URL[:50]}")
-    print("\nNext steps:")
-    print("  python -m migrova.cli seed")
-    print("  python -m migrova.cli index")
-    print("  python scripts/run_demo.py --case all")
-    print("=" * 60)
+    install_venv()
+    env = write_config()
+    migrate(env)
+    baseline()
+    print(f"\nDone: NetBox {REPO_TAG} ({sha[:10]}), {loc:,} lines. Next:\n"
+          "  python -m migrova.cli seed --rows 1000000\n  python -m migrova.cli index\n"
+          "  python scripts/run_demo.py --case all")
 
 
 if __name__ == "__main__":

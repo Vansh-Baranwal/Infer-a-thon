@@ -138,7 +138,7 @@ def load_sie_models_config(path: str = "config/sie_models.yaml") -> dict:
         config_path = project_root / path
     if not config_path.exists():
         raise FileNotFoundError(f"SIE models config not found: {path}")
-    with open(config_path) as f:
+    with open(config_path, encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
@@ -150,7 +150,7 @@ def load_policy_config(path: str = "config/policy.yaml") -> dict:
         config_path = project_root / path
     if not config_path.exists():
         raise FileNotFoundError(f"Policy config not found: {path}")
-    with open(config_path) as f:
+    with open(config_path, encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 

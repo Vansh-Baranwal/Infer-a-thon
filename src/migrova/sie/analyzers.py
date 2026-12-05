@@ -275,7 +275,10 @@ class PlanAnalyzer:
         if metrics.has_sort_spill:
             return QueryPlanClass.SORT_SPILL_RISK
 
-        if self.no_sie:
+        # No Seq Scan and no spill is index-optimal by definition. In a live check SIE classify
+        # labelled a 0.025 ms primary-key lookup SEQ_SCAN_REGRESSION, so it only judges the
+        # ambiguous case: a Seq Scan that is still fast.
+        if not metrics.has_seq_scan or self.no_sie:
             return QueryPlanClass.INDEX_OPTIMAL
         # For ambiguous cases, use SIE classify
         summary = (

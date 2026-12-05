@@ -44,7 +44,7 @@ def _check_tool_allowed(tool_name: str) -> bool:
         policy = load_policy_config()
         return tool_name in policy.get("allowed_tools", [])
     except Exception:
-        return True  # Fail open on policy load error (MCP server startup)
+        return False  # fail closed: no readable policy, no tools
 
 
 # ---------------------------------------------------------------------------
@@ -154,8 +154,14 @@ async def _apply_code_patch(
         phase=MigrationPhase.B_DUAL_WRITE,
     )
 
-    results = await patcher.apply_patches([patch])
-    success, reason = results[0][1], results[0][2]
+    try:
+        patcher.start()  # refuses to patch a dirty target clone
+        result = (await patcher.apply([patch]))[0]
+        success, reason = result["applied"], result["reason"]
+    except Exception as exc:
+        success, reason = False, str(exc)
+    finally:
+        await sie.close()
 
     get_audit_logger().log(
         session_id=session_id,
@@ -253,32 +259,20 @@ async def _run_repo_tests(
     test_command: str | None = None,
     session_id: str = "default",
 ) -> dict[str, Any]:
-    """Run the target repository's test suite."""
-    from .db.verifier import MigrationVerifier
-    from .sie.client import SIEClient
-    from .sie.analyzers import PlanAnalyzer
+    """Run NetBox's own test suite (manage.py test ...) in its isolated venv."""
+    from .db.verifier import run_netbox_tests
 
-    sie = SIEClient.from_config(session_id=session_id)
-    analyzer = PlanAnalyzer(sie)
-    verifier = MigrationVerifier(
-        database_url=get_settings().database_url,
-        plan_analyzer=analyzer,
-        session_id=session_id,
-    )
-
-    cmd = test_command.split() if test_command else None
-    passed, output = verifier.run_repo_tests(test_command=cmd)
+    cmd = test_command.split() if test_command else ["test", "ipam.tests.test_models", "--keepdb", "--no-input"]
+    passed, output, summary = run_netbox_tests(cmd)
 
     get_audit_logger().log(
         session_id=session_id,
         tool_name="run_repo_tests",
+        arguments=summary,
         exit_status="success" if passed else "failure",
     )
 
-    return {
-        "passed": passed,
-        "output": output[-2000:],
-    }
+    return {"passed": passed, "summary": summary, "output": output[-2000:]}
 
 
 # ---------------------------------------------------------------------------
