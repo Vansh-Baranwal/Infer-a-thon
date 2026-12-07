@@ -1,5 +1,7 @@
 # Migr-Ova: Technical Documentation
 
+**Team VONN** · Vansh Baranwal · Infer-a-Thon, Track 2: Agentic Engineering
+
 ## 1. Problem
 
 Most schema changes on a busy PostgreSQL table take locks that stall traffic. `ALTER COLUMN TYPE` rewrites the table under `ACCESS EXCLUSIVE`, a validated `ADD CONSTRAINT ... CHECK` scans every row under `ACCESS EXCLUSIVE`, and `CREATE INDEX` holds a `SHARE` lock that blocks every write until the build finishes. On NetBox's 1M-row `ipam_ipaddress` table, a plain `CREATE INDEX` held a write-blocking lock for 1,006 ms and made 17 concurrent queries wait up to 974 ms (`scripts/lock_sanity_check.py`).

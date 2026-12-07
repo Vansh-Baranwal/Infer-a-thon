@@ -9,7 +9,7 @@ description = "Autonomous zero-downtime PostgreSQL migration & query-plan verifi
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Vansh-Baranwal" }]
+authors = [{ name = "Vansh Baranwal (Team VONN)" }]
 
 dependencies = [
     # Core

@@ -48,7 +48,7 @@ def new_slide(n: int, kicker: str, title: str):
     text(s, 0.82, 0.45, 9, 0.35, kicker.upper(), 11, MUTED, bold=True, spacing=1.5)
     text(s, 0.82, 0.72, 11.5, 0.6, title, 26, INK, bold=True)
     text(s, 11.6, 7.0, 1.2, 0.3, f"{n} / 5", 10, MUTED, align=PP_ALIGN.RIGHT)
-    text(s, 0.6, 7.0, 8, 0.3, "Migr-Ova  ·  Infer-a-Thon, Track 2: Agentic Engineering", 10, MUTED)
+    text(s, 0.6, 7.0, 8, 0.3, "Migr-Ova  ·  Team VONN  ·  Vansh Baranwal  ·  Infer-a-Thon, Track 2", 10, MUTED)
     return s
 
 
@@ -160,6 +160,7 @@ def color_series(chart, colors, number_format='#,##0'):
 # ============================================================ slide 1: problem
 s = new_slide(1, "The problem", "Schema changes on a busy table stall production traffic")
 text(s, 0.82, 1.55, 5.6, 0.5, "Migr-Ova", 44, TEAL, bold=True)
+text(s, 4.35, 1.85, 2.3, 0.3, "Team VONN · Vansh Baranwal", 11, MUTED, bold=True)
 text(s, 0.82, 2.35, 5.4, 1.2,
      "An agent that plans a zero-downtime PostgreSQL migration, runs it against a live 1M-row table under "
      "real traffic, and ships only after five measured checks pass and a person approves.", 15, INK)

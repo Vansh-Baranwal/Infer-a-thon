@@ -7,6 +7,8 @@
 
 # Migr-Ova
 
+**Team VONN** · Vansh Baranwal · Infer-a-Thon (Superlinked × GeekRoom), Track 2: Agentic Engineering
+
 Migr-Ova is an agent that plans and verifies zero-downtime PostgreSQL migrations.
 
 Naming: the project is Migr-Ova. Python package names and shell commands cannot contain a hyphen, so the package, CLI command, database role and git branch prefix are spelled `migrova`. It runs against live systems only; no verification number on this page is simulated.
