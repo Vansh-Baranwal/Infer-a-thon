@@ -1,6 +1,6 @@
-**Workflow:** Zero-downtime PostgreSQL schema migration for a real Django codebase (NetBox v3.7.4, 260,999 lines): find every affected code site with SIE, plan an expand-and-contract migration with Gemini, block unsafe SQL, run the migration on a live 1M-row table under concurrent traffic, and ship only after five automated gates pass and a human approves.  
+**Workflow:** Schema migrations on busy PostgreSQL tables are done by backend engineers and DBAs. Today they hand-write expand-and-contract SQL, grep the codebase for affected code, run it in a maintenance window or hope the locks are short, and check afterwards; a missed `CONCURRENTLY` or `NOT VALID` stalls production traffic. Migr-Ova does this job on a real Django codebase (NetBox v3.7.4, 260,999 lines).  
 **Input:** A plain-language schema change request for a NetBox table (for example "normalize ipam_ipaddress.status into a SMALLINT status_code"), plus the acceptance checks that go with it (EXPLAIN queries, integrity queries, test command) in `demos/cases/*.yaml`.  
-**Action:** SIE hybrid search + rerank over 12,514 indexed NetBox chunks, SIE decide (proceed or ask a human), Gemini plan synthesis, dual-layer guard (sqlglot AST + SIE guard/classify) on every statement, autocommit execution with lock_timeout and keyset backfill against PostgreSQL while 8 workers send NetBox-style queries, pg_locks sampling every 20 ms, NetBox's own test suite, self-heal on failure, human approval gate, git branch + PR summary.  
+**Action:** Produces a verified migration: phase A-D SQL (new columns, dual-write trigger, keyset backfill, concurrent indexes, NOT VALID + VALIDATE constraints) executed on the live 1M-row sandbox table under concurrent traffic, a deferred phase E contract step, any code patches on a `migrova/<session>` git branch, a PR summary, a JSON verification report, and audit-log entries. Unsafe SQL is blocked and unclear requests get clarifying questions instead of a plan.  
 **Proof:** Every run writes `reports/run_<session>.json` (gates, lock telemetry, EXPLAIN before/after, test results, tokens) and appends to `logs/audit_log.jsonl`. Committed samples from live runs are in `reports/samples/`: all 5 demo cases pass, and the SIE ablation shows 17.6x fewer LLM input tokens, precision 0.80 vs 0.52 and recall 0.61 vs 0.36.
 
 ---
@@ -69,6 +69,16 @@ How to read this:
 - The one `--no-sie` retry (case 2) failed Gate 2: its `ALTER TABLE ... NOT VALID` waited 1,010 ms with 9 queries queued. The SQL was correct; the wait matches autovacuum running on the table after the previous case's 1M-row backfill (`deadlock_timeout` is 1 s). It is not evidence for or against SIE.
 - End-to-end latency is dominated by verification (migration under load + 238 tests), so it is about the same in both modes.
 - n = 3 runs per mode. Treat the numbers as one measured sample, not a distribution.
+
+## What the agent is allowed to do
+
+Defined in [`config/policy.yaml`](config/policy.yaml) and enforced in code:
+- **Tools:** only the allowlisted MCP tools (`sie_search_impact`, `read_code_slice`, `apply_code_patch`, `inspect_schema`, `validate_ddl_safety`, `run_explain_analyze`, `run_zero_downtime_sim`, `run_repo_tests`, `request_human_approval`, `open_pr_or_branch`). Unknown tools are rejected, and an unreadable policy rejects everything.
+- **Files:** reads and writes only inside `.workspace/target_repo`, `logs/` and `reports/`; never `.env` or secrets.
+- **SQL:** additive DDL only (nullable `ADD COLUMN`, `CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`, triggers, keyset-batched `UPDATE`). DROP/TRUNCATE/ALTER TYPE/unbatched writes are blocked; the phase E contract step is written out but never executed.
+- **Database:** the sandbox in `DATABASE_URL` only.
+- **Git:** commits on a `migrova/<session>` branch of the target clone after human approval; never pushes or touches a shared branch.
+- **Log:** every action, guard verdict and approval goes to `logs/audit_log.jsonl`.
 
 ## How the safety layers performed
 
