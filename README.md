@@ -123,7 +123,7 @@ migrova serve                               # MCP server on stdio
 
 ## Known limitations
 
-- PostgreSQL 17.12 was used, not 16 (no Docker on the test machine). Nothing here depends on 17-only features.
+- The live runs used a native PostgreSQL 17.12 install, not the PostgreSQL 16 container in `docker-compose.yml`. Nothing here depends on 17-only features.
 - `gemini-4-neon` has no free-tier quota on the key used, so the planner ran on `gemini-4-hydrogen`.
 - Seeding 1M rows takes 30.3 s; the bottleneck is Python row generation, not COPY.
 - Dual-write is a PostgreSQL trigger. The planner returned no ORM patches in any run, so the code-patch path (guarded, branch-only) is implemented but was not exercised by these cases.
